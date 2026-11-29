@@ -164,11 +164,13 @@ class MainActivity : ComponentActivity() {
         val f = files.firstOrNull() ?: return
         val uri = if (f.uri != null) Uri.parse(f.uri) else FileProvider.getUriForFile(this, "$packageName.share", f.file!!)
         val type = f.mime ?: contentResolver.getType(uri) ?: "image/*"
-        val intent = Intent(Intent.ACTION_EDIT).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val intent = Intent(Intent.ACTION_EDIT).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)   // read only: the editor saves its own copy, and this app may not write a phone photo (a write grant would throw)
         try {
             startActivity(Intent.createChooser(intent, null))
         } catch (e: android.content.ActivityNotFoundException) {
             Toast.makeText(this, getString(R.string.no_editor), Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {       // never let a failed hand-over close the app
+            Toast.makeText(this, getString(R.string.edit_failed), Toast.LENGTH_LONG).show()
         }
     }
 
