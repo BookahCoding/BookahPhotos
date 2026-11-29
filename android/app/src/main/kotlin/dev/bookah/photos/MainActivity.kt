@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // the originals are ready: hand them to the share sheet
-        lifecycleScope.launch { vm.shareReady.collect { shareFiles(it) } }
+        lifecycleScope.launch { vm.shareReady.collect { if (it.edit) editFile(it.files) else shareFiles(it.files) } }
         lifecycleScope.launch {
             vm.trashRequests.collect { uris ->
                 val request = MediaStore.createTrashRequest(contentResolver, uris, true)
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                             val loader = remember(session) { buildImageLoader(applicationContext, client) }
                             val fallbackThumbs = remember(session) { FallbackThumbs(applicationContext, client, vm::originalUrlOf) }
                             val previews = remember(session) { previewsFor(session, fallbackThumbs) }
-                            val env = remember(session) { ViewerEnv(previews, loader, client, session::originalUrl, vm::details, onBackUp = { vm.share(longArrayOf(it)) }, onDelete = { vm.askDelete(longArrayOf(it)) }) }
+                            val env = remember(session) { ViewerEnv(previews, loader, client, session::originalUrl, vm::details, onBackUp = { vm.share(longArrayOf(it)) }, onEdit = { vm.edit(it) }, onDelete = { vm.askDelete(longArrayOf(it)) }) }
                             var menu by remember { mutableStateOf(false) }
                             Box(Modifier.fillMaxSize()) {
                                 SignedInHome(
@@ -156,6 +156,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /** Hands one photo to the phone's own editor (Xiaomi Gallery, Google Photos...); the editor saves its own copy, the original is never written. */
+    private fun editFile(files: List<AppViewModel.ShareFile>) {
+        val f = files.firstOrNull() ?: return
+        val uri = if (f.uri != null) Uri.parse(f.uri) else FileProvider.getUriForFile(this, "$packageName.share", f.file!!)
+        val type = f.mime ?: contentResolver.getType(uri) ?: "image/*"
+        val intent = Intent(Intent.ACTION_EDIT).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)   // read only: the editor saves its own copy, and this app may not write a phone photo (a write grant would throw)
+        try {
+            startActivity(Intent.createChooser(intent, null))
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, getString(R.string.no_editor), Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {       // never let a failed hand-over close the app
+            Toast.makeText(this, getString(R.string.edit_failed), Toast.LENGTH_LONG).show()
         }
     }
 

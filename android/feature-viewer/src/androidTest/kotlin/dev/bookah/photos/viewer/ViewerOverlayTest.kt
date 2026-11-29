@@ -7,6 +7,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,6 +52,7 @@ class ViewerOverlayTest {
     private var closedAt: Int? = null
     private var shared: Long? = null
     private var deleteAsked: Long? = null
+    private var edited: Long? = null
     private var viewerRoot: android.view.View? = null
 
     private fun findPlayer(view: android.view.View): androidx.media3.ui.PlayerView? {
@@ -70,6 +72,7 @@ class ViewerOverlayTest {
             originalUrl = { "http://127.0.0.1:9/o/$it" },
             details = { details(it) },
             onDelete = { deleteAsked = it },
+            onEdit = { edited = it },
         )
         val library = lib(count, videoUri)
         rule.setContent {
@@ -103,6 +106,19 @@ class ViewerOverlayTest {
         show(start = 12)
         rule.onNodeWithContentDescription("Share").performClick()
         assertEquals(lib(30).ids[12], shared)
+    }
+
+    @Test fun editOpensTheCurrentPhotoInTheEditor() {
+        show(start = 12)
+        rule.onNodeWithContentDescription("Edit").performClick()
+        assertEquals(lib(30).ids[12], edited)
+    }
+
+    @Test fun aVideoHasNoEditButton() {
+        show(count = 20, start = 3)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Share").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().size)
     }
 
     @Test fun deleteAsksForTheCurrentPhoto() {

@@ -172,11 +172,11 @@ fun SignedInHome(
     BackHandler(enabled = viewer == null && stack.isEmpty() && (tab == Tab.Collections || showTabs)) { tab = Tab.Library; showTabs = false }
 
     // the viewer of the normal library can hide a photo; the viewer of the hidden photos can show it again and can neither share nor delete (they are not in the library)
-    val viewerEnv = remember(env) { ViewerEnv(env.previews, env.loader, env.okHttp, env.originalUrl, env.details, env.onBackUp, env.onDelete, onHide = { hideRequest = longArrayOf(it) }, onFavourite = { id, on -> vm.favourites.set(longArrayOf(id), on) }, onAddToAlbum = { albumPicker = longArrayOf(it) }) }
+    val viewerEnv = remember(env) { ViewerEnv(env.previews, env.loader, env.okHttp, env.originalUrl, env.details, env.onBackUp, env.onDelete, onEdit = env.onEdit, onHide = { hideRequest = longArrayOf(it) }, onFavourite = { id, on -> vm.favourites.set(longArrayOf(id), on) }, onAddToAlbum = { albumPicker = longArrayOf(it) }) }
     val albumEnvs = remember(env) { HashMap<String, ViewerEnv>() }
     fun albumEnv(name: String) = albumEnvs.getOrPut(name) {
         ViewerEnv(
-            env.previews, env.loader, env.okHttp, env.originalUrl, env.details, env.onBackUp, env.onDelete, onHide = { hideRequest = longArrayOf(it) },
+            env.previews, env.loader, env.okHttp, env.originalUrl, env.details, env.onBackUp, env.onDelete, onEdit = env.onEdit, onHide = { hideRequest = longArrayOf(it) },
             onFavourite = { id, on -> vm.favourites.set(longArrayOf(id), on) }, onAddToAlbum = { albumPicker = longArrayOf(it) },
             onRemoveFromAlbum = { id -> vm.albums.remove(name, longArrayOf(id)); viewer = null },
         )
