@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -102,6 +103,8 @@ class ViewerEnv(
     val onBackUp: (fileId: Long) -> Unit = {},
     /** Asks the app to delete this photo (the app shows the confirmation). */
     val onDelete: (fileId: Long) -> Unit = {},
+    /** Opens a photo in the phone's own photo editor (which saves its own copy); null: no such button. */
+    val onEdit: ((fileId: Long) -> Unit)? = null,
     /** Hides this photo (a lock button), or in the Hidden photos viewer ([hideIsUnhide]) shows it again. Null: no such button. */
     val onHide: ((fileId: Long) -> Unit)? = null,
     val hideIsUnhide: Boolean = false,
@@ -272,6 +275,7 @@ fun ViewerOverlay(
                                     if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, stringResource(if (fav) R.string.unfavourite else R.string.favourite), "viewer-favourite",
                                     alpha = if (fav) 1f else 0.6f, onClick = if (canToggle) ({ toggle!!(lib.ids[current], !fav) }) else null,
                                 )
+                                env.onEdit?.let { edit -> if (env.allowShare && !lib.isVideo(current)) PillIcon(Icons.Filled.Edit, stringResource(R.string.edit), "viewer-edit", onClick = { edit(lib.ids[current]) }) }
                                 env.onAddToAlbum?.let { add -> if (lib.ids[current] > 0) PillIcon(Icons.Filled.Add, stringResource(R.string.add_to_album), "viewer-add-album", onClick = { add(lib.ids[current]) }) }
                                 env.onRemoveFromAlbum?.let { remove -> PillIcon(Icons.Filled.Clear, stringResource(R.string.remove_from_album), "viewer-remove-album", onClick = { remove(lib.ids[current]) }) }
                                 env.onHide?.let { hide ->

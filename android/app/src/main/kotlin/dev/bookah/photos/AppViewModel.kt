@@ -150,10 +150,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** Files ready to be handed to the share sheet (one-shot). */
-    private val _shareReady = kotlinx.coroutines.flow.MutableSharedFlow<List<ShareFile>>(extraBufferCapacity = 1)
+    private val _shareReady = kotlinx.coroutines.flow.MutableSharedFlow<ShareBatch>(extraBufferCapacity = 1)
     val shareReady = _shareReady
     /** A file to share: a downloaded original in the cache (file) or a photo that is on this phone (uri, shared as it is, no copy made). */
     class ShareFile(val file: File?, val uri: String?, val mime: String?)
+    /** The prepared files and what to do with them: offer them to the share sheet, or open the phone's own photo editor ([edit]). */
+    class ShareBatch(val files: List<ShareFile>, val edit: Boolean)
 
     private var signInJob: Job? = null
     private var syncJob: Job? = null
@@ -358,7 +360,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Shares photos. A photo that is on this phone is shared as it is (no download); the others are downloaded from Nextcloud first.
      * A negative id is a phone-only photo and is never looked up in Nextcloud.
      */
-    fun share(ids: LongArray) {
+    /** Opens one photo in the phone's own photo editor (the same preparation as sharing; the editor saves its own copy). */
+    fun edit(id: Long) = share(longArrayOf(id), edit = true)
+
+    fun share(ids: LongArray, edit: Boolean = false) {
         val lib = _state.value.library ?: return
         if (_state.value.share is ShareUi.Preparing) return
         viewModelScope.launch {
@@ -397,7 +402,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 _state.update { it.copy(share = ShareUi.Idle) }
-                if (files.isEmpty()) _state.update { it.copy(share = ShareUi.Failed) } else _shareReady.emit(files)
+                if (files.isEmpty()) _state.update { it.copy(share = ShareUi.Failed) } else _shareReady.emit(ShareBatch(files, edit))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

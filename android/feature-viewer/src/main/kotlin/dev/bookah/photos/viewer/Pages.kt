@@ -74,7 +74,7 @@ fun PhotoPage(
     val large = lib.isRaw[index].not()
     val placeholder = rememberPlaceholder(id.hashCode(), lib.thumbhash[index])
     Box(
-        modifier.fillMaxSize().clipToBounds().onSizeChanged { zoom.size = it }.zoomable(zoom, onTap),
+        modifier.fillMaxSize().clipToBounds().onSizeChanged { if (zoom.size != androidx.compose.ui.unit.IntSize.Zero && zoom.size != it) zoom.reset(); zoom.size = it }.zoomable(zoom, onTap),
         contentAlignment = Alignment.Center,
     ) {
         if (placeholder != null) Image(placeholder, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, filterQuality = FilterQuality.Low)
