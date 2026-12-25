@@ -118,7 +118,7 @@ fun PhotoPage(
                 kotlinx.coroutines.delay(SHARP_AFTER_MS)
                 if (env.sharpPreviews()) sharp = env.details(id)?.let { decodableOriginal(it.mime) } == true
             }
-            if (sharp && !previewFailed) {
+            if (sharp && active && !previewFailed) {                                // leaving the page stops a download that is still running
                 val sharpRequest = remember(id, etag) {
                     ImageRequest.Builder(context).data(env.previews.fitUrl(id, 2048)).memoryCacheKey("v2048-$id-$etag").diskCacheKey("v2048-$id-$etag")
                         .size(Size(2048, 2048)).crossfade(120).build()

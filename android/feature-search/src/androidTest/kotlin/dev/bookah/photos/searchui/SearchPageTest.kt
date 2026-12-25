@@ -38,7 +38,8 @@ class SearchPageTest {
     private val beach = TagLabel("beach", "Beach", "Παραλία", 12)
     private val dog = TagLabel("dog", "Dog", "Σκύλος", 5)
 
-    private class Recorder : SearchActions {
+    private inner class Recorder : SearchActions {
+        override fun setFilter(filter: dev.bookah.photos.data.PhotoFilter) { ui = ui.copy(filter = filter) }
         val submitted = ArrayList<String>(); val picked = ArrayList<String>(); var cleared = 0; var downloads = 0; var retries = 0
         var within: Set<Long>? = null
         override fun submit(question: String, within: Set<Long>?) { submitted.add(question); this.within = within }
@@ -54,10 +55,12 @@ class SearchPageTest {
     private var opened: Pair<Int, List<Long>>? = null
     private var backs = 0
 
+    private var onScreen by mutableStateOf(true)
+
     private fun show(greek: Boolean = false) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         rule.setContent {
-            BookahPhotosTheme {
+            if (onScreen) BookahPhotosTheme {
                 SearchPage(ui, lib, previews, ImageLoader.Builder(ctx).build(), actions, greek, onOpen = { i, ids -> opened = i to ids.toList() }, onBack = { backs++ }, bottomPadding = androidx.compose.ui.unit.Dp(60f), people = people, places = places)
             }
         }
@@ -175,6 +178,21 @@ class SearchPageTest {
         assertEquals(listOf("beach sunset"), actions.submitted); assertEquals(setOf(103L, 105L), actions.within)
         rule.onNodeWithTag("filter-clear").performClick()
         rule.onNodeWithText("3 photos").assertIsDisplayed(); assertEquals(null, actions.within)
+    }
+
+    @Test fun aFilterChangedWhileTheAnswerIsOnItsWayAsksAgainWithTheNewFilter() {
+        ui = ready.copy(searching = true, asking = "beach sunset"); show()
+        rule.onNodeWithTag("filter-place").performClick()
+        rule.onNodeWithText("Test town").performClick()
+        assertEquals(listOf("beach sunset"), actions.submitted); assertEquals(setOf(103L, 105L), actions.within)
+    }
+
+    @Test fun narrowedResultsStillShowTheirFilterWhenThePageIsBuiltAgain() {
+        ui = ready.copy(results = SearchResultsUi("beach sunset", longArrayOf(105, 103), false, 12), filter = dev.bookah.photos.data.PhotoFilter(place = places[0])); show()
+        rule.runOnIdle { onScreen = false }; rule.waitForIdle(); rule.runOnIdle { onScreen = true }
+        rule.onNodeWithText("Test town").assertIsDisplayed(); rule.onNodeWithText("2 photos").assertIsDisplayed()
+        rule.onNodeWithTag("filter-clear").performClick()
+        assertEquals(listOf("beach sunset"), actions.submitted); assertEquals(null, actions.within)
     }
 
     @Test fun aYearThenAMonthCanBeChosenAndOneWithoutVideosSaysNothingFound() {

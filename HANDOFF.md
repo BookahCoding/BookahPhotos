@@ -1,11 +1,12 @@
 # BookahPhotos HANDOFF
 
-## Latest: 25 December 2026: 1.0.7 smoothness work (committed on `perf/smoother-app`, NOT pushed, NOT released)
+## Latest: 25 December 2026: 1.1.0 = smoothness work + six improvements (Chris: "Do all you proposed then merge and publish")
 
-- Report, numbers and what was not checked: `docs/2026-12-25-smoothness-review.md`. The latest public release is still v1.0.6 (29 November; it holds the rotation fix and the Edit button described below, whose "not committed" is out of date).
-- The app module's emulator suite does run now: build with `-PallAbis=1`, install the debug app and its test APK. `WholeAppTest` needs an app where nobody is signed in and skips itself otherwise.
+- Report, numbers and what was not checked: `docs/2026-12-25-smoothness-review.md`. 1.0.7 was built but never published; 1.1.0 contains it. Published as a normal release from `main`; the release page is the source for its checksum.
+- The app module's emulator suite does run now: build with `-PallAbis=1`, install the debug app and its test APK. `WholeAppTest` needs an app where nobody is signed in and no index is present, and skips itself otherwise.
+- LESSONS (1.1.0): ask a LazyGrid to scroll after a column change from a `SideEffect` once the new columns are composed; from the gesture the next touch can lay out the old grid and use the request up. Keep a search filter next to the results it narrowed (`SearchUi.filter`), not in the page.
 - LESSONS: `CollectionsModel` holds positions in its own `lib`, never pair it with another library. A `scrollToItem` inside a long-running collector needs its own `launch { }.join()`, or a finger on the grid ends the collector. A collector tied to `dragging` loses the last position on a quick release (a conflated channel does not).
-- Next: Chris's yes to push, merge and publish 1.0.7 as a normal release (the in-app updater only sees normal releases). `release-android.ps1 -Publish` pushes the current branch but tags `main`, so merge first.
+- Next: Chris tries 1.1.0 on the phone (pinch, sharper photos, filters, comparison). `release-android.ps1 -Publish` pushes the current branch but tags `main`, so merge first.
 
 ## Earlier: 29 November 2026 — rotation fix + Edit button (code done, NOT committed, NOT built as a release)
 

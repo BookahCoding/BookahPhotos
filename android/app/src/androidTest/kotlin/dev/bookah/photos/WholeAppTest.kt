@@ -11,7 +11,12 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -37,6 +42,7 @@ class WholeAppTest {
     private val sessions = KeystoreSessionStore(ctx)
     private val made = ArrayList<Uri>()
     private var ours = false
+    private val files = ArrayList<java.io.File>()
 
     private fun picture(n: Int): Long {
         val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
@@ -64,6 +70,7 @@ class WholeAppTest {
 
     @After fun tearDown() {
         made.forEach { ctx.contentResolver.delete(it, null, null) }
+        files.forEach { it.delete() }
         if (ours) runBlocking { sessions.clear() }
     }
 
@@ -92,6 +99,46 @@ class WholeAppTest {
             rule.onNodeWithText(ctx.getString(R.string.collections)).performClick()
             val recent = ctx.getString(dev.bookah.photos.collections.R.string.recently_added)
             rule.waitUntil("the Recently added card", 10_000) { runCatching { rule.onNodeWithText(recent).fetchSemanticsNode() }.isSuccess }
+        }
+    }
+
+    /** A small index with one group of two copies, written the way a finished download leaves it. */
+    private fun index() {
+        val dir = java.io.File(ctx.filesDir, "snapshots").apply { mkdirs() }
+        assumeTrue("an index is already here", !java.io.File(dir, "current").exists())
+        val db = java.io.File(dir, "bookahphotos-g000001.db"); val pointer = java.io.File(dir, "current")
+        files += db; files += pointer
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(db, null).use { d ->
+            d.execSQL("CREATE TABLE assets (id INTEGER PRIMARY KEY, day_key TEXT, taken_utc INTEGER, flags INTEGER NOT NULL, thumbhash BLOB, etag TEXT, mime_type TEXT, duration_ms INTEGER, path TEXT, size INTEGER, duplicate_group INTEGER)")
+            for (id in 1..6) d.execSQL("INSERT INTO assets VALUES ($id, '2024-01-0$id', ${1_704_067_200L + id}, 0, NULL, 'e$id', 'image/jpeg', NULL, 'Photos/test/$id.jpg', 1000, ${if (id in 2..3) "2" else "NULL"})")
+        }
+        pointer.writeText("1")
+    }
+
+    @Test fun possibleDuplicatesOpenSideBySideAndAHeartWithoutAConnectionSaysItWaits() {
+        index()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            rule.waitUntil("the photos of the index", 15_000) { rule.onAllNodesWithTag("cell-3").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithContentDescription(ctx.getString(dev.bookah.photos.library.R.string.library)).performClick()
+            rule.onNodeWithText(ctx.getString(R.string.collections)).performClick()
+            for (i in 1..8) {                                                       // it is in the last section
+                if (runCatching { rule.onNodeWithTag("duplicates-tile").assertIsDisplayed() }.isSuccess) break
+                rule.onRoot().performTouchInput { swipe(center, center - androidx.compose.ui.geometry.Offset(0f, height * 0.25f), 300) }
+                rule.waitForIdle(); Thread.sleep(300)
+            }
+            rule.onNodeWithTag("duplicates-tile").performClick()
+            rule.waitUntil("a copy", 10_000) { rule.onAllNodesWithTag("set-cell-3").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("set-cell-3").performClick()
+            rule.waitUntil("the comparison", 10_000) { rule.onAllNodesWithTag("compare-2").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodesWithTag("compare-3").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("compare-2").performTouchInput { click(androidx.compose.ui.geometry.Offset(width / 2f, 50f)) }
+            rule.waitUntil("the viewer", 10_000) { rule.onAllNodesWithTag("viewer-favourite").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("viewer-favourite").performClick()
+            rule.waitUntil("the notice over the viewer", 15_000) { rule.onAllNodesWithTag("favourites-message").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(ctx.getString(R.string.favourite_waiting)).assertIsDisplayed()
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
+            rule.waitUntil("the viewer closed", 10_000) { rule.onAllNodesWithTag("viewer-favourite").fetchSemanticsNodes().isEmpty() }
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
+            rule.waitUntil("the list of duplicates again", 10_000) { rule.onAllNodesWithTag("compare-page").fetchSemanticsNodes().isEmpty() }
         }
     }
 }

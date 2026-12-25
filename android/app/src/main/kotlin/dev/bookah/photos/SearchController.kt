@@ -158,7 +158,7 @@ class SearchController(
         if (q.isEmpty()) return
         searchJob?.cancel()
         searchJob = scope.launch {
-            _ui.update { it.copy(searching = true) }
+            _ui.update { it.copy(searching = true, asking = q) }
             val t0 = android.os.SystemClock.elapsedRealtime()
             val e = engine ?: ensureEngine()
             val hits = withContext(Dispatchers.Default) {
@@ -173,16 +173,19 @@ class SearchController(
             }
             val ms = android.os.SystemClock.elapsedRealtime() - t0
             remember(q)
-            _ui.update { it.copy(searching = false, results = SearchResultsUi(q, LongArray(hits.size) { i -> hits[i].id }, false, ms), recents = loadRecents(), blocked = blockedNow()) }
+            _ui.update { it.copy(searching = false, asking = null, results = SearchResultsUi(q, LongArray(hits.size) { i -> hits[i].id }, false, ms), recents = loadRecents(), blocked = blockedNow()) }
         }
     }
 
     override fun pickCategory(label: TagLabel, greek: Boolean) {
+        searchJob?.cancel()                                          // an answer still on its way must not replace the category
         val ids = tags.filesFor(label.key)
-        _ui.update { it.copy(results = SearchResultsUi(label.name(greek), ids, true, 0)) }
+        _ui.update { it.copy(searching = false, asking = null, results = SearchResultsUi(label.name(greek), ids, true, 0)) }
     }
 
-    override fun clearResults() { searchJob?.cancel(); _ui.update { it.copy(results = null, searching = false) } }
+    override fun clearResults() { searchJob?.cancel(); _ui.update { it.copy(results = null, searching = false, asking = null) } }
+
+    override fun setFilter(filter: dev.bookah.photos.data.PhotoFilter) { _ui.update { it.copy(filter = filter) } }
 
     override fun clearRecents() { prefs.edit().remove("recent").apply(); _ui.update { it.copy(recents = emptyList()) } }
 

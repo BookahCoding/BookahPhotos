@@ -257,9 +257,11 @@ private fun Modifier.pinchColumns(zoom: PinchZoom, lib: LibraryIndex, state: Laz
     Modifier.pointerInput(Unit) {
         var laidOut = columnsNow
         fun padOf(c: Int) = (c - libNow.size % c) % c
-        fun show(effective: Float) {
+        fun show(effective: Float, final: Boolean = false) {
             zoom.effective = effective
-            val step = PinchZoom.stepFor(effective)
+            var step = PinchZoom.stepFor(effective)
+            // a little past the step before going to fewer columns, so fingers that hover there do not flip the grid back and forth
+            if (!final && step < laidOut && effective > step * 0.96f) step = ColumnSteps.first { it > step }.coerceAtMost(laidOut)
             if (step == laidOut) return
             laidOut = step
             onColumnsNow(step)
@@ -296,7 +298,7 @@ private fun Modifier.pinchColumns(zoom: PinchZoom, lib: LibraryIndex, state: Laz
                 val target = PinchZoom.nearestStep(start).toFloat()
                 zoom.settling = scope.launch {
                     animate(start, target, animationSpec = tween(180)) { v, _ -> show(v) }
-                    show(target)
+                    show(target, final = true)
                     zoom.effective = Float.NaN
                 }
             }

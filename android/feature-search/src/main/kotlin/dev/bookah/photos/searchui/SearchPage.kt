@@ -97,10 +97,7 @@ fun SearchPage(
     val keyboard = LocalSoftwareKeyboardController.current
     val results = ui.results
     LaunchedEffect(Unit) { if (ui.results == null) runCatching { focus.requestFocus() } }
-    var filter by remember { mutableStateOf(PhotoFilter()) }
-    // Back first closes the results, then takes the filters away, then leaves the page
-    BackHandler(enabled = results != null || filter.isActive) { if (results != null) actions.clearResults() else filter = PhotoFilter() }
-
+    val filter = ui.filter
     val fits = remember(filter, lib) { if (filter.isActive) filter.positions(lib) else null }
     val fitIds = remember(fits, lib) { fits?.let { f -> HashSet<Long>(f.size * 2).apply { for (i in f) add(lib.ids[i]) } } }
     // what is shown: the results that fit the filters (best first), or with only filters every photo that fits (newest first)
@@ -113,10 +110,13 @@ fun SearchPage(
     }
     val indices = remember(shownIds, lib) { shownIds?.let { lib.indicesOfIds(it.asList()) } }
     fun changeFilter(f: PhotoFilter) {
-        filter = f
-        // a typed question is asked again among the photos that fit: the best 200 of the whole library may hold only a few of them
-        if (results != null && !results.viaCategory && ui.canSearch) actions.submit(results.title, if (f.isActive) f.positions(lib).mapTo(HashSet()) { lib.ids[it] } else null)
+        actions.setFilter(f)
+        // a typed question, answered or on its way, is asked again among the photos that fit: the best 200 of the whole library may hold only a few of them
+        val question = ui.asking ?: results?.takeIf { !it.viaCategory }?.title
+        if (question != null && ui.canSearch) actions.submit(question, if (f.isActive) f.positions(lib).mapTo(HashSet()) { lib.ids[it] } else null)
     }
+    // Back first closes the results, then takes the filters away, then leaves the page
+    BackHandler(enabled = results != null || filter.isActive) { if (results != null) actions.clearResults() else changeFilter(PhotoFilter()) }
     fun submit(q: String) {
         text = q
         keyboard?.hide()
@@ -181,7 +181,7 @@ fun SearchPage(
             Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = top).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.search_back), { if (results != null) actions.clearResults() else if (filter.isActive) filter = PhotoFilter() else onBack() })
+            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.search_back), { if (results != null) actions.clearResults() else if (filter.isActive) changeFilter(PhotoFilter()) else onBack() })
             Spacer(Modifier.width(12.dp))
             Row(
                 Modifier.weight(1f).height(48.dp).clip(CircleShape).background(c.surface).padding(start = 14.dp, end = 0.dp),

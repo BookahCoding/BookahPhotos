@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import coil3.ImageLoader
@@ -154,4 +155,32 @@ class ViewerSmoothnessTest {
     @Test fun onMobileDataTheSmallPreviewIsEnough() = assertEquals(0, showForSharp(allowed = false).count { it.second == 2048 })
 
     @Test fun aScanDoesNotAskForItsSlowBigPreview() = assertEquals(0, showForSharp(allowed = true, mime = "image/tiff").count { it.second == 2048 })
+
+    @Test fun swipingAwayStopsTheBiggerPreviewThatIsStillLoading() {
+        val running = Collections.synchronizedSet(HashSet<String>()); val stopped = Collections.synchronizedSet(HashSet<String>())
+        val env = ViewerEnv(
+            previews = object : Previews {
+                override fun url(fileId: Long, size: Int) = "p/$fileId"
+                override fun fitUrl(fileId: Long, size: Int) = "f/$fileId/$size"
+            },
+            loader = ImageLoader.Builder(InstrumentationRegistry.getInstrumentation().targetContext).components {
+                add(coil3.intercept.Interceptor { chain ->
+                    val what = chain.request.data.toString()
+                    if (what.endsWith("/2048")) {                                  // a server that never finishes
+                        running += what
+                        try { kotlinx.coroutines.awaitCancellation() } finally { running -= what; stopped += what }
+                    }
+                    coil3.request.SuccessResult(coil3.ColorImage(0xFF336699.toInt()), chain.request, coil3.decode.DataSource.MEMORY)
+                })
+            }.build(),
+            okHttp = okhttp3.OkHttpClient(), originalUrl = { "o/$it" },
+            details = { id -> dev.bookah.photos.data.AssetDetails(id, "Photos/x", "image/jpeg", 1, 10, 10, null, 0, 0, false, null, null, null, null, null, null, null, 0) },
+        )
+        rule.setContent { BookahPhotosTheme { ViewerOverlay(lib(30), 10, env, LibraryController(), onShare = {}, onClose = {}) } }
+        rule.waitUntil(5_000) { "f/110/2048" in running }
+        rule.onRoot().performTouchInput { swipe(centerRight, centerLeft, 200) }
+        rule.waitUntil(5_000) { "f/110/2048" in stopped }
+        rule.waitUntil(5_000) { "f/111/2048" in running }
+        assertEquals(setOf("f/111/2048"), running.toSet())
+    }
 }

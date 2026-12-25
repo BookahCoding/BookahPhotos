@@ -29,11 +29,14 @@ All 157 unit tests and the emulator suites pass: viewer 32, library 35, collecti
 - The two fast-scroller tests could not run on the old code (it had no test tags), so they show that the new one works, not that the old one failed.
 - Still on the screen thread: working out memories and duplicates after a library change, the source filter's subset, and a small index read when a favourite, album or delete is sent.
 
-## Ideas, not built (Chris chooses)
+## The six ideas: built the same day (1.1.0)
 
-1. Say so when a favourite cannot be saved (a refused one is dropped silently today).
-2. Pause video when leaving the app and offer a retry after a network failure.
-3. Sharper pictures in the viewer (1024 px previews on a 1220 px wide screen); costs more download.
-4. Filters in Search: person, date, place, photo or video.
-5. Pinch that follows the fingers between grid sizes.
-6. Side-by-side comparison for possible duplicates.
+1. **Favourites:** a change Nextcloud refuses is given up, said in words, and no longer holds up the ones behind it; without a connection a notice says it is kept on the phone and sent later. The notice shows over the viewer.
+2. **Video:** leaving the app pauses it at its place and it stays paused; another app's sound or unplugged headphones pause it; a failed video offers "Try again".
+3. **Sharper viewer:** a photo that stays on screen for 0.35 s gets the 2048 px preview over the 1024 px one. Only the photo on screen, stopped when it is swiped away, not on mobile data (unless allowed in Settings), not for TIFF.
+4. **Search filters:** person, date (year or month), place, photo or video. They work alone, with a category and with a question. A question is asked again among the photos that fit, because the best 200 of the whole library may hold few of them. The filter lives in `SearchUi`, next to the results it cut.
+5. **Pinch:** the tiles follow the fingers and settle on 3, 5, 9 or 16 columns; the photo between the fingers stays there. The grid is laid out with the next step up and drawn enlarged.
+6. **Possible duplicates:** tapping one opens its copies side by side with folder, name, size, date, camera; what differs is bold. Delete goes through the usual question.
+
+**Verified (emulator, generated data):** all unit tests; viewer 38, library 37, search 18, collections 67, map 6, app 8. The minified build starts.
+**Not verified:** Chris's phone, including how the pinch feels; how fast the 2048 px previews come from the real Nextcloud; a real refusal by Nextcloud; filters with the real search model; that the comparison closes by itself after one of two copies is deleted.

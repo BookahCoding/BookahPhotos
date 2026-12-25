@@ -1,5 +1,7 @@
 package dev.bookah.photos.search
 
+import dev.bookah.photos.data.PhotoFilter
+
 /** Where the search model on the phone stands. The 158 MB download only ever starts when the reader asks for it. */
 sealed interface ModelUi {
     data object Checking : ModelUi
@@ -25,6 +27,10 @@ data class SearchUi(
     val results: SearchResultsUi? = null,
     val searching: Boolean = false,
     val recents: List<String> = emptyList(),
+    /** What the page is narrowed to. Kept with the results, which were already cut by it, so the two can never disagree. */
+    val filter: PhotoFilter = PhotoFilter(),
+    /** The question being answered right now; null when none is. */
+    val asking: String? = null,
 ) {
     /** Content search can run right now. */
     val canSearch: Boolean get() = model is ModelUi.Ready && blocked == null && hasVectors
@@ -34,6 +40,7 @@ data class SearchUi(
 interface SearchActions {
     /** [within]: only among these files (the filters of the page); null means the whole library. */
     fun submit(question: String, within: Set<Long>? = null)
+    fun setFilter(filter: PhotoFilter)
     fun pickCategory(label: TagLabel, greek: Boolean)
     fun clearResults()
     fun downloadModel()

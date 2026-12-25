@@ -28,6 +28,7 @@ class AccessibilityTest {
         val ui = SearchUi(model = ModelUi.Ready, hasVectors = true, labels = listOf(TagLabel("beach", "Beach", "Παραλία", 12), TagLabel("dog", "Dog", "Σκύλος", 5)), recents = listOf("old question"))
         val actions = object : SearchActions {
             override fun submit(question: String, within: Set<Long>?) {}
+            override fun setFilter(filter: dev.bookah.photos.data.PhotoFilter) {}
             override fun pickCategory(label: TagLabel, greek: Boolean) {}
             override fun clearResults() {}
             override fun downloadModel() {}
