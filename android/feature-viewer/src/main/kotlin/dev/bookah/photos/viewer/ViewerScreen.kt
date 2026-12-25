@@ -20,7 +20,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,12 +70,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -154,7 +155,6 @@ fun ViewerOverlay(
     var closing by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf(false) }
 
-    val density = LocalDensity.current
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -168,30 +168,36 @@ fun ViewerOverlay(
         if (closing) return
         closing = true
         scope.launch {
+            // the photo on screen NOW: the swipe handler below lives longer than one composition, so it must not use a value from when it started
+            val at = ix(pager.currentPage)
             // the grid may have to scroll so that this photo has a cell to shrink into; the black backdrop hides that scroll
-            controller.reveal(current)
+            controller.reveal(at)
             withFrameNanos { }
-            anchor = controller.cellRect(current)
+            anchor = controller.cellRect(at)
             val startDrag = dragY
             launch { animate(startDrag, 0f, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)) { v, _ -> dragY = v } }
             openness.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f))
-            onClose(current)
+            onClose(at)
         }
     }
     BackHandler(enabled = !showDetails) { close() }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val screenW = with(density) { maxWidth.toPx() }
-        val screenH = with(density) { maxHeight.toPx() }
-        // swipe-down: the picture follows the finger and shrinks a little; swipe-up (details) only follows with resistance
+    // These are read while drawing, never while composing: opening, closing and following the finger then only move layers that are already there.
+    // swipe-down: the picture follows the finger and shrinks a little; swipe-up (details) only follows with resistance
+    fun progress(screenH: Float): Float {
         val downFraction = (dragY.coerceAtLeast(0f) / (screenH * 0.6f)).coerceIn(0f, 1f)
-        val p = (openness.value * (1f - downFraction * 0.5f)).coerceIn(0f, 1f)
-        // black backdrop
-        Box(Modifier.fillMaxSize().background(Color.Black).alpha(p))
+        return (openness.value * (1f - downFraction * 0.5f)).coerceIn(0f, 1f)
+    }
+
+    Box(modifier.fillMaxSize()) {
+        // black backdrop: the grid shows through as the photo is pulled down
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = progress(size.height)) })
 
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
+                    val screenW = size.width; val screenH = size.height
+                    val p = progress(screenH)
                     val a = anchor
                     val ty = if (dragY < 0f) dragY * 0.35f else dragY
                     if (a != null) {
@@ -210,10 +216,13 @@ fun ViewerOverlay(
                 }
                 .pointerInput(zoomed, closing) {
                     if (zoomed || closing) return@pointerInput
+                    val screenH = size.height.toFloat()
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, over -> change.consume(); dragY += over }
                         if (slop != null) {
+                            // bring the photo's cell into view behind the backdrop while that is still black
+                            if (dragY > 0f) scope.launch { controller.reveal(ix(pager.currentPage)) }
                             val tracker = VelocityTracker()
                             tracker.addPointerInputChange(down)
                             verticalDrag(slop.id) { change ->
@@ -236,22 +245,26 @@ fun ViewerOverlay(
                 key = { lib.ids[ix(it)] },
             ) { page ->
                 val i = ix(page)
-                val active = page == currentPage
                 if (lib.isVideo(i)) {
-                    VideoPage(i, lib, env, active, controlsVisible = controls, onControlsVisibilityChanged = { controls = it })
+                    // the player is built and released when the swipe (or the opening) has come to rest, not in the middle of the movement
+                    VideoPage(i, lib, env, active = opened && page == pager.settledPage, controlsVisible = controls, onControlsVisibilityChanged = { controls = it })
                 } else {
-                    PhotoPage(i, lib, env, active, onZoomed = { zoomed = it }, onTap = { controls = !controls })
+                    PhotoPage(i, lib, env, active = page == currentPage, onZoomed = { zoomed = it }, onTap = { controls = !controls })
                 }
             }
             LaunchedEffect(currentPage) { zoomed = false }
 
-            val barAlpha by animateFloatAsState(if (controls && !zoomed && opened && !closing && dragY == 0f) 1f else 0f, tween(180), label = "bars")
+            val showBars by remember { derivedStateOf { controls && !zoomed && opened && !closing && dragY == 0f } }
+            val barAlpha = animateFloatAsState(if (showBars) 1f else 0f, tween(180), label = "bars")
+            val barsThere by remember { derivedStateOf { barAlpha.value > 0f } }
+            // kept here, so the strip is where the reader left it when the bars come back
+            val stripState = rememberLazyListState(initialFirstVisibleItemIndex = (currentPage - STRIP_LEAD).coerceAtLeast(0))
             // Alpha alone leaves invisible buttons clickable and exposed to accessibility.
             // Keep the fade, then remove both bars until they are shown again.
-            if (barAlpha > 0f) {
+            if (barsThere) {
                 // top: back, the date pill
                 Row(
-                    Modifier.fillMaxWidth().padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp).alpha(barAlpha),
+                    Modifier.fillMaxWidth().padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp).graphicsLayer { alpha = barAlpha.value },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     RoundButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), { close() }, dark = true)
@@ -259,8 +272,8 @@ fun ViewerOverlay(
                     Box(Modifier.size(44.dp))
                 }
                 // bottom: filmstrip and the action bar
-                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 16.dp).alpha(barAlpha), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (opened) Filmstrip(lib, order, currentPage, env) { target -> scope.launch { pager.scrollToPage(target) } } else Box(Modifier.height(52.dp))
+                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 16.dp).graphicsLayer { alpha = barAlpha.value }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (opened) Filmstrip(lib, order, currentPage, env, stripState) { target -> scope.launch { pager.scrollToPage(target) } } else Box(Modifier.height(52.dp))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (env.allowShare) RoundButton(Icons.Filled.Share, stringResource(R.string.share), { onShare(lib.ids[current]) }, size = 48, dark = true) else Spacer(Modifier.size(48.dp))
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -315,39 +328,43 @@ private fun DatePill(lib: LibraryIndex, index: Int, env: ViewerEnv, locale: java
     var details by remember(id) { mutableStateOf<AssetDetails?>(null) }
     LaunchedEffect(id) { details = env.details(id) }
     val d = details
-    val date = d?.let { Formats.dateLong(it.takenUtc, it.offsetMin, locale) }
+    // the day is known from the library at once; only the time has to be looked up
+    val day = lib.day[index]
+    val date = if (d != null) Formats.dateLong(d.takenUtc, d.offsetMin, locale) else if (day != 0) Formats.dateLong(day, locale) else null
     val time = d?.let { Formats.time(it.takenUtc, it.offsetMin, locale) }
     Column(
         Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xB31C1C1F)).border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(22.dp))
             .padding(horizontal = 18.dp).semantics { contentDescription = listOfNotNull(date, time).joinToString(" ") },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        if (d == null) {
-            Text("…", color = Color.White, style = MaterialTheme.typography.titleMedium)
-        } else {
-            Text(date ?: stringResource(R.string.unknown_date), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            if (time != null) Text(time, color = Color(0xB3FFFFFF), style = MaterialTheme.typography.labelMedium)
-        }
+        Text(date ?: stringResource(R.string.unknown_date), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        // while the time is looked up its line is kept free, so the date does not jump
+        if (time != null || (d == null && day != 0)) Text(time.orEmpty(), color = Color(0xB3FFFFFF), style = MaterialTheme.typography.labelMedium)
     }
 }
 
+/** How many photos the strip shows before the current one. */
+private const val STRIP_LEAD = 4
+
 /** A thin strip of neighbours for quick scrubbing; the current one is larger. Pages are positions in [order] (or in the whole library). */
 @Composable
-private fun Filmstrip(lib: LibraryIndex, order: IntArray?, currentPage: Int, env: ViewerEnv, onPick: (Int) -> Unit) {
-    val state = rememberLazyListState()
+private fun Filmstrip(lib: LibraryIndex, order: IntArray?, currentPage: Int, env: ViewerEnv, state: LazyListState, onPick: (Int) -> Unit) {
     val labeller = dev.bookah.photos.library.rememberPhotoLabeller()
-    LaunchedEffect(currentPage) { state.scrollToItem((currentPage - 4).coerceAtLeast(0)) }
+    LaunchedEffect(currentPage) {
+        val target = (currentPage - STRIP_LEAD).coerceAtLeast(0)
+        if (abs(target - state.firstVisibleItemIndex) <= 8) state.animateScrollToItem(target) else state.scrollToItem(target)
+    }
     LazyRow(state = state, modifier = Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         items(order?.size ?: lib.size, key = { lib.ids[order?.get(it) ?: it] }) { page ->
             val i = order?.get(page) ?: page
             val selected = page == currentPage
             // the picture keeps its size; the part that can be touched is at least 48 dp wide and has a spoken name (a picture alone has none)
-            val label = labeller(lib, i)
             Box(
-                Modifier.height(52.dp).width(if (selected) 52.dp else 48.dp).clickable(role = Role.Button) { onPick(page) }.semantics { contentDescription = label },
+                Modifier.height(52.dp).width(if (selected) 52.dp else 48.dp).clickable(role = Role.Button) { onPick(page) }.semantics { contentDescription = labeller(lib, i) },
                 contentAlignment = Alignment.Center,
             ) {
-                PhotoImage(i, lib, 128, env.previews, env.loader, Modifier.height(if (selected) 52.dp else 40.dp).width(if (selected) 52.dp else 40.dp).clip(RoundedCornerShape(4.dp)))
+                // 256: the size the grid already has in memory and on disk, so the strip costs the server nothing
+                PhotoImage(i, lib, 256, env.previews, env.loader, Modifier.height(if (selected) 52.dp else 40.dp).width(if (selected) 52.dp else 40.dp).clip(RoundedCornerShape(4.dp)))
             }
         }
     }

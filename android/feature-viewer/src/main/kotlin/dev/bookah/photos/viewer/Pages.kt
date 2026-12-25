@@ -35,6 +35,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import dev.bookah.photos.library.LocalThumb
+import dev.bookah.photos.library.cachedLocalThumb
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -59,7 +60,7 @@ fun PhotoPage(
     onZoomed: (Boolean) -> Unit, onTap: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val zoom = remember { ZoomState() }
-    LaunchedEffect(zoom.scale) { if (active) onZoomed(zoom.zoomed) }
+    LaunchedEffect(zoom.zoomed) { if (active) onZoomed(zoom.zoomed) }
     LaunchedEffect(active) { if (!active) zoom.reset() }
     val id = lib.ids[index]
     val etag = lib.etagHash[index]
@@ -80,8 +81,12 @@ fun PhotoPage(
         if (placeholder != null) Image(placeholder, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, filterQuality = FilterQuality.Low)
         if (localUri != null) {
             // the phone has this photo: show the local file, no network
+            // until it is read: the small picture the grid already has (it keeps the photo's own proportions), so opening never starts on black
+            val gridThumb = remember(localUri) { cachedLocalThumb(localUri) }
+            if (gridThumb != null && !previewFailed) Image(gridThumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             val localRequest = remember(localUri, zoom.zoomed) {
                 ImageRequest.Builder(context).data(localUri).memoryCacheKey("loc-$localUri-${zoom.zoomed}")
+                    .placeholderMemoryCacheKey("loc-$localUri-false")          // zooming in: keep the picture on screen while the sharp one is read
                     .size(if (zoom.zoomed) Size(3000, 3000) else Size(1600, 1600)).crossfade(120).build()
             }
             AsyncImage(localRequest, null, env.loader, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, onError = { previewFailed = true })

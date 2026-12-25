@@ -41,7 +41,17 @@ interface Previews {
 }
 
 /** Thumbnails of photos on this phone, made by the system (it keeps its own thumbnail cache, so scrolling stays smooth and videos work too). */
-private val localThumbCache = object : LruCache<String, ImageBitmap>(500) {}
+private val localThumbCache = object : LruCache<String, ImageBitmap>(LOCAL_THUMB_BYTES) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+}
+
+/** Limited by size, not by count: 500 pictures of the three-column grid would be about half a gigabyte. */
+internal const val LOCAL_THUMB_BYTES = 96 * 1024 * 1024
+
+/** The grid's picture of a photo on this phone if it is still in memory (the biggest one there is), in the photo's own proportions. */
+fun cachedLocalThumb(uri: String): ImageBitmap? = intArrayOf(1024, 768, 512, 256).firstNotNullOfOrNull { localThumbCache.get("$it|$uri") }
+
+private inline fun <T : Any> IntArray.firstNotNullOfOrNull(f: (Int) -> T?): T? { for (x in this) f(x)?.let { return it }; return null }
 
 @Composable
 fun LocalThumb(uri: String, sizePx: Int, modifier: Modifier = Modifier, fit: Boolean = false) {

@@ -55,6 +55,9 @@ object Formats {
         return t.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
     }
 
+    /** The same for a calendar day of the library (yyyymmdd). */
+    fun dateLong(dayKey: Int, locale: Locale): String = LibraryIndex.toDate(dayKey).format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
+
     /** A full date and time line for the details sheet, for example "Wednesday, 11 November 2026 at 19:56". */
     fun dateTimeFull(takenUtc: Long?, offsetMin: Int?, locale: Locale): String? {
         val t = at(takenUtc, offsetMin) ?: return null

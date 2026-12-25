@@ -150,6 +150,15 @@ class ViewerOverlayTest {
         assertEquals(10, closedAt)
     }
 
+    @Test fun swipingDownAfterASwipeClosesAtThePhotoOnScreenNotTheFirstOne() {
+        show()
+        rule.onRoot().performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.8f, durationMillis = 250) }
+        rule.waitUntil(5_000) { closedAt != null }
+        assertEquals(11, closedAt)
+    }
+
     @Test fun aShortDownDragSpringsBackAndStaysOpen() {
         show()
         rule.onRoot().performTouchInput { swipeDown(startY = height * 0.4f, endY = height * 0.45f, durationMillis = 400) }
