@@ -133,7 +133,7 @@ fun LibraryScreen(
             }.join()
         }
         // then follow the reader: every scroll, not only the ones that happen to change the text in the header
-        if (lib.size > 0) snapshotFlow { gridState.firstVisibleItemIndex to (gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) }.collect { (first, last) ->
+        if (lib.size > 0) snapshotFlow { Triple(gridState.firstVisibleItemIndex, gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0, columns) }.collect { (first, last, columns) ->
             val padNow = (columns - lib.size % columns) % columns
             anchor[0] = lib.ids[(first - padNow).coerceIn(0, lib.size - 1)]
             anchor[1] = if (last >= lib.size + padNow - 1) 1L else 0L

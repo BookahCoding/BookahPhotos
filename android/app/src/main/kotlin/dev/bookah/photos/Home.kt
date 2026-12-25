@@ -142,10 +142,11 @@ fun SignedInHome(
     val listsNow = remember(state.lists, pendingFavs) { state.lists?.copy(favouriteIds = dev.bookah.photos.data.FavouritesOverlay.effective(state.lists.favouriteIds, pendingFavs).toList()) }
     // Collections is worked out in the background and shown when it is ready (with the library it belongs to); it goes through the whole library several times,
     // which used to stop the screen for a moment at every start, new photo and tap on a heart
-    var model by remember { mutableStateOf(CollectionsModel(emptyMap(), LibraryIndex.build(emptyList()))) }
+    var newestModel by remember { mutableStateOf(CollectionsModel(emptyMap(), LibraryIndex.build(emptyList()))) }
     LaunchedEffect(shown, listsNow, locale, labels.videos, state.places) {
-        model = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CollectionsModel.build(shown, listsNow, labels, locale, state.places) }
+        newestModel = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CollectionsModel.build(shown, listsNow, labels, locale, state.places) }
     }
+    val model = newestModel          // read once: a card on screen and what a tap on it opens always come from the same model
     val favourites = remember(state.lists, pendingFavs) { dev.bookah.photos.data.FavouritesOverlay.effective(state.lists?.favouriteIds.orEmpty(), pendingFavs) }
 
     LaunchedEffect(tab) { if (tab == Tab.Collections) vm.refreshLists() }
