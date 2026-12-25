@@ -26,8 +26,8 @@ class Hit(val id: Long, val score: Float)
 class VectorIndex(val modelId: String, val dim: Int, val ids: LongArray, private val data: FloatArray) {
     val size: Int get() = ids.size
 
-    /** The [k] best matches for a unit-length [query], best first. */
-    fun search(query: FloatArray, k: Int): List<Hit> {
+    /** The [k] best matches for a unit-length [query], best first, among the files in [within] when it is given. */
+    fun search(query: FloatArray, k: Int, within: Set<Long>? = null): List<Hit> {
         require(query.size == dim) { "query has ${query.size} numbers, the index has $dim" }
         val n = size
         if (n == 0 || k <= 0) return emptyList()
@@ -37,6 +37,7 @@ class VectorIndex(val modelId: String, val dim: Int, val ids: LongArray, private
         var worst = 0                                                                     // position of the lowest kept score
         var base = 0
         for (i in 0 until n) {
+            if (within != null && ids[i] !in within) { base += dim; continue }
             var s = 0f
             for (j in 0 until dim) s += data[base + j] * query[j]
             base += dim

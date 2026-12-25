@@ -28,4 +28,5 @@
     <string name="unfavourite">Αφαίρεση από τα αγαπημένα</string>
     <string name="add_to_album">Προσθήκη σε άλμπουμ</string>
     <string name="remove_from_album">Αφαίρεση από αυτό το άλμπουμ</string>
+    <string name="video_retry">Δοκιμή ξανά</string>
 </resources>

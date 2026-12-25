@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                             val loader = remember(session) { buildImageLoader(applicationContext, client) }
                             val fallbackThumbs = remember(session) { FallbackThumbs(applicationContext, client, vm::originalUrlOf) }
                             val previews = remember(session) { previewsFor(session, fallbackThumbs) }
-                            val env = remember(session) { ViewerEnv(previews, loader, client, session::originalUrl, vm::details, onBackUp = { vm.share(longArrayOf(it)) }, onEdit = { vm.edit(it) }, onDelete = { vm.askDelete(longArrayOf(it)) }) }
+                            val env = remember(session) { ViewerEnv(previews, loader, client, session::originalUrl, vm::details, onBackUp = { vm.share(longArrayOf(it)) }, onEdit = { vm.edit(it) }, onDelete = { vm.askDelete(longArrayOf(it)) }, sharpPreviews = vm::bigDownloadsAllowed) }
                             var menu by remember { mutableStateOf(false) }
                             Box(Modifier.fillMaxSize()) {
                                 SignedInHome(

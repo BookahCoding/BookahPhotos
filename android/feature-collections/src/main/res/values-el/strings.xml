@@ -85,7 +85,7 @@
     <string name="select">Επιλογή</string>
     <string name="selfies">Selfie</string>
     <string name="motion_photos">Κινούμενες φωτογραφίες</string>
-    <string name="duplicates">Διπλότυπα</string>
+    <string name="duplicates">Πιθανά διπλότυπα</string>
     <string name="duplicates_count">%1$d φωτογραφίες</string>
     <string name="face_of">Πρόσωπο: %1$s</string>
     <string name="who_is_this">Ποιος είναι αυτός;</string>
@@ -98,4 +98,15 @@
     <string name="who_pick_title">Ποιανού είναι αυτά τα %1$d πρόσωπα;</string>
     <string name="face_unknown">Πρόσωπο κάποιου που δεν έχει ονομαστεί ακόμη</string>
     <string name="who_entry">Ποιος είναι αυτός; (%1$d πρόσωπα)</string>
+    <string name="compare_title">Σύγκριση αντιγράφων</string>
+    <string name="compare_note">Τα αρχεία έχουν ίδιο μέγεθος, ημερομηνία και διαστάσεις. Ό,τι διαφέρει είναι με έντονα γράμματα. Δείτε τις εικόνες πριν διαγράψετε κάποια.</string>
+    <string name="compare_folder">Φάκελος</string>
+    <string name="compare_name">Όνομα αρχείου</string>
+    <string name="compare_size">Μέγεθος</string>
+    <string name="compare_taken">Λήψη</string>
+    <string name="compare_camera">Κάμερα</string>
+    <string name="compare_phone">Στο κινητό</string>
+    <string name="compare_yes">Ναι</string>
+    <string name="compare_no">Όχι</string>
+    <string name="compare_delete">Διαγραφή αυτού του αντιγράφου</string>
 </resources>

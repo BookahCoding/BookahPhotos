@@ -40,7 +40,17 @@ class FavouritesApi(private val http: OkHttpClient, private val session: Session
                 when {
                     resp.code == 401 -> throw SnapshotSync.UnauthorizedException()
                     resp.code == 404 -> Outcome.Gone
-                    resp.code == 207 && resp.body.string().contains("200 OK") -> Outcome.Done
+                    resp.code == 207 -> {
+                        // the answer for the property is inside the reply: "200 OK", or for example "403 Forbidden" on a photo that may only be read
+                        val answer = resp.body.string()
+                        when {
+                            answer.contains("200 OK") -> Outcome.Done
+                            Regex("HTTP/\\S+ 4\\d\\d").containsMatchIn(answer) -> Outcome.Refused("Nextcloud did not allow it")
+                            else -> Outcome.Failed("Nextcloud answered 207")
+                        }
+                    }
+                    // asking again would get the same answer, and it would keep every later change waiting behind this one
+                    resp.code == 403 || resp.code == 405 || resp.code == 409 -> Outcome.Refused("Nextcloud answered ${resp.code}")
                     else -> Outcome.Failed("Nextcloud answered ${resp.code}")
                 }
             }
@@ -95,6 +105,25 @@ class PendingFavouritesStore(private val file: File) {
             val path = p.getOrNull(2)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             PendingFavourite(id, path, on)
         }
+    }
+}
+
+/** Sends the waiting changes in order. One that Nextcloud refuses is given up and counted; without a connection the rest stay for later. */
+object FavouritesFlush {
+    /** [finished] can be forgotten; [refused] of them were not saved; [waiting] are still to be sent. */
+    class Report(val finished: List<PendingFavourite>, val refused: Int, val waiting: Int)
+
+    suspend fun run(items: List<PendingFavourite>, send: suspend (PendingFavourite) -> FavouritesApi.Outcome): Report {
+        val finished = ArrayList<PendingFavourite>()
+        var refused = 0
+        for (item in items) {
+            when (send(item)) {
+                is FavouritesApi.Outcome.Failed -> break                          // no connection or a server hiccup
+                is FavouritesApi.Outcome.Refused -> { refused++; finished.add(item) }
+                FavouritesApi.Outcome.Done, FavouritesApi.Outcome.Gone -> finished.add(item)
+            }
+        }
+        return Report(finished, refused, items.size - finished.size)
     }
 }
 

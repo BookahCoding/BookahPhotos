@@ -138,4 +138,6 @@
     <string name="crash_clear">Διαγραφή της αναφοράς</string>
     <string name="speed_before">Πριν αρχίσει να δουλεύει η εφαρμογή</string>
     <string name="speed_read">Ανάγνωση του αρχείου ευρετηρίου</string>
+    <string name="favourite_not_saved">%1$d αλλαγές στα αγαπημένα δεν αποθηκεύτηκαν: το Nextcloud δεν τις δέχτηκε.</string>
+    <string name="favourite_waiting">Κρατήθηκε στο κινητό. Θα σταλεί όταν υπάρχει σύνδεση με το Nextcloud.</string>
 </resources>

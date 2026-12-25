@@ -40,7 +40,8 @@ class SearchPageTest {
 
     private class Recorder : SearchActions {
         val submitted = ArrayList<String>(); val picked = ArrayList<String>(); var cleared = 0; var downloads = 0; var retries = 0
-        override fun submit(question: String) { submitted.add(question) }
+        var within: Set<Long>? = null
+        override fun submit(question: String, within: Set<Long>?) { submitted.add(question); this.within = within }
         override fun pickCategory(label: TagLabel, greek: Boolean) { picked.add(label.name(greek)) }
         override fun clearResults() { cleared++ }
         override fun downloadModel() { downloads++ }
@@ -57,7 +58,7 @@ class SearchPageTest {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         rule.setContent {
             BookahPhotosTheme {
-                SearchPage(ui, lib, previews, ImageLoader.Builder(ctx).build(), actions, greek, onOpen = { i, ids -> opened = i to ids.toList() }, onBack = { backs++ }, bottomPadding = androidx.compose.ui.unit.Dp(60f))
+                SearchPage(ui, lib, previews, ImageLoader.Builder(ctx).build(), actions, greek, onOpen = { i, ids -> opened = i to ids.toList() }, onBack = { backs++ }, bottomPadding = androidx.compose.ui.unit.Dp(60f), people = people, places = places)
             }
         }
     }
@@ -147,5 +148,43 @@ class SearchPageTest {
         ui = ready; rule.waitForIdle()
         rule.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backs)
+    }
+
+    private val people = listOf(
+        dev.bookah.photos.data.Person(1, "Test Anna", -1, -1, FloatArray(4), longArrayOf(101, 105)),
+        dev.bookah.photos.data.Person(2, null, -1, -1, FloatArray(4), longArrayOf(103)),
+    )
+    private val places = listOf(dev.bookah.photos.data.Place(1, "Test town", null, null, 0.0, 0.0, longArrayOf(103, 105)))
+
+    @Test fun aFilterAloneShowsEveryPhotoThatFitsNewestFirstAndBackTakesItAway() {
+        ui = ready; show()
+        rule.onNodeWithTag("filter-person").performClick()
+        rule.onNodeWithText("Test Anna").performClick()
+        rule.onNodeWithText("2 photos").assertIsDisplayed()
+        rule.onNodeWithTag("search-tile-0").performClick()
+        assertEquals(listOf(105L, 101L), opened!!.second)
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithTag("search-tile-0").assertDoesNotExist(); assertEquals(0, backs)
+    }
+
+    @Test fun aFilterNarrowsTheResultsAndAsksTheQuestionAgainAmongThePhotosThatFit() {
+        ui = ready.copy(results = SearchResultsUi("beach sunset", longArrayOf(105, 103, 101), false, 12)); show()
+        rule.onNodeWithTag("filter-place").performClick()
+        rule.onNodeWithText("Test town").performClick()
+        rule.onNodeWithText("2 photos").assertIsDisplayed()
+        assertEquals(listOf("beach sunset"), actions.submitted); assertEquals(setOf(103L, 105L), actions.within)
+        rule.onNodeWithTag("filter-clear").performClick()
+        rule.onNodeWithText("3 photos").assertIsDisplayed(); assertEquals(null, actions.within)
+    }
+
+    @Test fun aYearThenAMonthCanBeChosenAndOneWithoutVideosSaysNothingFound() {
+        ui = ready; show()
+        rule.onNodeWithTag("filter-when").performClick()
+        rule.onNodeWithText("2024").performClick()
+        rule.onNodeWithText("January").performClick()
+        rule.onNodeWithText("January 2024").assertIsDisplayed(); rule.onNodeWithText("60 photos").assertIsDisplayed()
+        rule.onNodeWithTag("filter-kind").performClick()
+        rule.onNodeWithText("Videos").performClick()
+        rule.onNodeWithText("Nothing found.").assertIsDisplayed()
     }
 }

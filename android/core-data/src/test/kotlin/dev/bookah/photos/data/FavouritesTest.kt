@@ -41,6 +41,18 @@ class FavouritesTest {
         assertTrue(runCatching { runBlocking { api().set("Photos/a.jpg", true) } }.exceptionOrNull() is SnapshotSync.UnauthorizedException)
     }
 
+    @Test fun `a refusal is told apart from no connection, also when it is inside a 207`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(403)); assertTrue(api().set("Photos/a.jpg", true) is FavouritesApi.Outcome.Refused)
+        server.enqueue(MockResponse().setResponseCode(207).setBody(ok.replace("200 OK", "403 Forbidden"))); assertTrue(api().set("Photos/a.jpg", true) is FavouritesApi.Outcome.Refused)
+        server.enqueue(MockResponse().setResponseCode(503)); assertTrue(api().set("Photos/a.jpg", true) is FavouritesApi.Outcome.Failed)
+    }
+
+    @Test fun `a refused change does not hold up the ones behind it, a lost connection keeps the rest`() = runBlocking {
+        val items = (1L..4L).map { PendingFavourite(it, "Photos/$it.jpg", true) }
+        val r = FavouritesFlush.run(items) { when (it.id) { 1L -> FavouritesApi.Outcome.Refused("no"); 4L -> FavouritesApi.Outcome.Failed("offline"); else -> FavouritesApi.Outcome.Done } }
+        assertEquals(listOf(1L, 2L, 3L), r.finished.map { it.id }); assertEquals(1, r.refused); assertEquals(1, r.waiting)
+    }
+
     @Test fun `only paths inside the photo folders are accepted`() = runBlocking {
         val a = api()
         assertTrue(a.isAllowed("Photos/2024/x.jpg")); assertTrue(a.isAllowed("InstantUpload/x.jpg"))

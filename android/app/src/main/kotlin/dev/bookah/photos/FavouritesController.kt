@@ -2,6 +2,7 @@ package dev.bookah.photos
 
 import android.app.Application
 import dev.bookah.photos.data.FavouritesApi
+import dev.bookah.photos.data.FavouritesFlush
 import dev.bookah.photos.data.PendingFavourite
 import dev.bookah.photos.data.PendingFavouritesStore
 import dev.bookah.photos.data.Session
@@ -16,6 +17,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.io.File
+
+sealed interface FavouritesMessage {
+    /** Nextcloud refused these changes: the hearts go back to what Nextcloud has. */
+    data class NotSaved(val count: Int) : FavouritesMessage
+    /** Kept on the phone and sent when Nextcloud can be reached. */
+    data object Waiting : FavouritesMessage
+}
 
 /**
  * Favourites the reader sets or clears. Each change is saved on the phone first and shown at once, then sent to Nextcloud (the file's favourite flag);
@@ -44,13 +52,19 @@ class FavouritesController(
         }
     }
 
+    private val _message = MutableStateFlow<FavouritesMessage?>(null)
+    /** Something the reader should know about a favourite; null when there is nothing to say. */
+    val message: StateFlow<FavouritesMessage?> = _message.asStateFlow()
+    fun clearMessage() { _message.value = null }
+
     fun set(ids: LongArray, on: Boolean) {
         scope.launch(Dispatchers.IO) {
             val real = ids.filter { it > 0 }
             val paths = pathsOf(real.toLongArray())
-            store.set(real.mapNotNull { id -> paths[id]?.let { PendingFavourite(id, it, on) } })
+            val known = real.mapNotNull { id -> paths[id]?.let { PendingFavourite(id, it, on) } }
+            store.set(known)
             _pending.value = store.all()
-            flushNow()
+            flushNow(asked = true, unknown = real.size - known.size)
         }
     }
 
@@ -58,21 +72,21 @@ class FavouritesController(
         scope.launch(Dispatchers.IO) { flushNow() }
     }
 
-    private suspend fun flushNow() = flushLock.withLock {
+    /** [asked]: the reader just tapped a heart, so waiting for a connection is worth a word; a try in the background only speaks up when a change is lost. */
+    private suspend fun flushNow(asked: Boolean = false, unknown: Int = 0) = flushLock.withLock {
+        if (unknown > 0) _message.value = FavouritesMessage.NotSaved(unknown)
         val s = session() ?: return@withLock
         val items = store.all()
         if (items.isEmpty()) return@withLock
         val api = FavouritesApi(http, s, roots())
         val finished = ArrayList<PendingFavourite>()
         try {
-            for (item in items) {
-                when (api.set(item.path, item.on)) {
-                    is FavouritesApi.Outcome.Done, FavouritesApi.Outcome.Gone, is FavouritesApi.Outcome.Refused -> finished.add(item)
-                    is FavouritesApi.Outcome.Failed -> break                      // no connection or a server hiccup: keep the rest for later
-                }
-            }
+            val report = FavouritesFlush.run(items) { item -> api.set(item.path, item.on).also { if (it !is FavouritesApi.Outcome.Failed) finished.add(item) } }
+            if (report.refused + unknown > 0) _message.value = FavouritesMessage.NotSaved(report.refused + unknown)
+            else if (asked && report.waiting > 0) _message.value = FavouritesMessage.Waiting
         } catch (e: SnapshotSync.UnauthorizedException) {
             // the sign-in ended: the changes stay on the phone for the next sign-in
+            if (asked) _message.value = FavouritesMessage.Waiting
         }
         if (finished.isNotEmpty()) {
             store.remove(finished)
@@ -85,5 +99,6 @@ class FavouritesController(
     suspend fun clear() {
         store.clear()
         _pending.value = emptyList()
+        _message.value = null
     }
 }

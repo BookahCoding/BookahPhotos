@@ -22,4 +22,15 @@
     <string name="model_retry">Try again</string>
     <string name="blocked_no_vectors">This index has no search data yet. It appears after the next indexer run. The categories below still work when it has them.</string>
     <string name="blocked_wrong_model">The index and the search model on this phone come from different versions, so searching is switched off. Delete the model in Settings and download it again.</string>
+    <string name="filter_person">Person</string>
+    <string name="filter_when">Date</string>
+    <string name="filter_place">Place</string>
+    <string name="filter_kind">Type</string>
+    <string name="filter_photos">Photos</string>
+    <string name="filter_videos">Videos</string>
+    <string name="filter_any">Any</string>
+    <string name="filter_whole_year">Whole year</string>
+    <string name="filter_find">Find</string>
+    <string name="filter_cancel">Cancel</string>
+    <string name="filter_results">Filtered photos</string>
 </resources>

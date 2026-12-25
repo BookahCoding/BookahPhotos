@@ -63,6 +63,9 @@ class ViewerOverlayTest {
         return null
     }
 
+    private val owner = object : androidx.lifecycle.LifecycleOwner { override val lifecycle get() = life }
+    private val life: androidx.lifecycle.LifecycleRegistry by lazy { androidx.lifecycle.LifecycleRegistry.createUnsafe(owner).also { it.currentState = androidx.lifecycle.Lifecycle.State.RESUMED } }
+
     private fun show(count: Int = 30, start: Int = 10, videoUri: String? = null) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val env = ViewerEnv(
@@ -77,9 +80,9 @@ class ViewerOverlayTest {
         val library = lib(count, videoUri)
         rule.setContent {
             viewerRoot = androidx.compose.ui.platform.LocalView.current.rootView
-            BookahPhotosTheme {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLifecycleOwner provides owner) { BookahPhotosTheme {
                 ViewerOverlay(library, start, env, LibraryController(), onShare = { shared = it }, onClose = { closedAt = it })
-            }
+            } }
         }
     }
 
@@ -202,6 +205,27 @@ class ViewerOverlayTest {
             }
             playing
         }
+    }
+
+    private fun player() = viewerRoot!!.rootView.let(::findPlayer)!!.player!!
+
+    @Test fun leavingTheAppPausesTheVideoAtItsPlaceAndComingBackLeavesItPaused() {
+        showPlayingVideo()
+        rule.runOnIdle { life.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+        val at = rule.runOnIdle { assertTrue("still playing", !player().playWhenReady); player().currentPosition }
+        rule.runOnIdle { life.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        rule.runOnIdle { assertTrue("started by itself", !player().playWhenReady); assertEquals(at, player().currentPosition) }
+    }
+
+    @Test fun aVideoThatCannotLoadOffersARetryThatPlaysOnceItCan() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val file = java.io.File(instrumentation.targetContext.cacheDir, "viewer-late.mp4").also { it.delete() }
+        show(count = 20, start = 3, videoUri = android.net.Uri.fromFile(file).toString())
+        rule.waitUntil(20_000) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("video-failed")).fetchSemanticsNodes().isNotEmpty() }
+        instrumentation.context.assets.open("viewer-test.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+        rule.onNodeWithText("Try again").performClick()
+        rule.waitUntil(10_000) { rule.runOnIdle { player().isPlaying } }
+        rule.waitUntil(5_000) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("video-failed")).fetchSemanticsNodes().isEmpty() }
     }
 
     private fun waitForHiddenActions() {

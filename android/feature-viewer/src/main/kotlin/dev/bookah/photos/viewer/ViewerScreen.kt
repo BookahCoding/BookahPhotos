@@ -118,6 +118,8 @@ class ViewerEnv(
     /** False in the Hidden photos viewer: sharing and deleting need the normal library, which does not hold these photos. */
     val allowShare: Boolean = true,
     val allowDelete: Boolean = true,
+    /** Whether the photo on screen may be fetched again in a bigger size (about 1 to 2 MB each): not on mobile data. */
+    val sharpPreviews: () -> Boolean = { true },
 )
 
 /**

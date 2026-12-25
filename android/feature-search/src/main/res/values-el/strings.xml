@@ -22,4 +22,15 @@
     <string name="model_retry">Δοκιμή ξανά</string>
     <string name="blocked_no_vectors">Αυτό το ευρετήριο δεν έχει ακόμα δεδομένα αναζήτησης. Εμφανίζονται μετά την επόμενη εκτέλεση του indexer. Οι κατηγορίες λειτουργούν όταν υπάρχουν.</string>
     <string name="blocked_wrong_model">Το ευρετήριο και το μοντέλο αναζήτησης του κινητού είναι από διαφορετικές εκδόσεις, γι’ αυτό η αναζήτηση είναι απενεργοποιημένη. Διαγράψτε το μοντέλο στις Ρυθμίσεις και κατεβάστε το ξανά.</string>
+    <string name="filter_person">Άτομο</string>
+    <string name="filter_when">Ημερομηνία</string>
+    <string name="filter_place">Τόπος</string>
+    <string name="filter_kind">Είδος</string>
+    <string name="filter_photos">Φωτογραφίες</string>
+    <string name="filter_videos">Βίντεο</string>
+    <string name="filter_any">Όλα</string>
+    <string name="filter_whole_year">Όλο το έτος</string>
+    <string name="filter_find">Εύρεση</string>
+    <string name="filter_cancel">Ακύρωση</string>
+    <string name="filter_results">Φιλτραρισμένες φωτογραφίες</string>
 </resources>

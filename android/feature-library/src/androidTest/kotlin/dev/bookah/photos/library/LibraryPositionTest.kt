@@ -76,4 +76,42 @@ class LibraryPositionTest {
         assertTrue("the oldest photo is not on screen", topOf(1_000L) != null)
         assertEquals(null, topOf(3_999L))
     }
+
+    private fun columns() = rule.onNodeWithTag("grid").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+    private fun widthOf(id: Long) = rule.onNodeWithTag("cell-$id").fetchSemanticsNode().boundsInRoot
+
+    @Test fun theTilesFollowTheFingersAndGoBackWhenThePinchWasSmall() {
+        show(1_500)
+        val grid = rule.onNodeWithTag("grid").fetchSemanticsNode().boundsInRoot
+        val id = (1_000L until 4_000L).filter { topOf(it) != null }.minBy { (widthOf(it).center - grid.center).getDistanceSquared() }
+        val before = widthOf(id)
+        rule.onNodeWithTag("grid").performTouchInput {
+            down(0, center - Offset(100f, 0f)); down(1, center + Offset(100f, 0f))
+            moveTo(0, center - Offset(120f, 0f)); moveTo(1, center + Offset(120f, 0f))
+        }
+        rule.waitForIdle()
+        assertEquals("1.2 times as wide while the fingers are down", 1.2f, widthOf(id).width / before.width, 0.04f)
+        assertEquals("columns=5", columns())
+        rule.onNodeWithTag("grid").performTouchInput { up(0); up(1) }
+        rule.waitForIdle()
+        assertEquals(before.width, widthOf(id).width, 1f); assertEquals(before.top, widthOf(id).top, 2f)
+    }
+
+    @Test fun pinchingInShrinksSmoothlyAcrossTheStepAndKeepsThePhotoBetweenTheFingers() {
+        show(1_500)
+        val grid = rule.onNodeWithTag("grid").fetchSemanticsNode().boundsInRoot
+        val id = (1_000L until 4_000L).filter { topOf(it) != null }.minBy { (widthOf(it).center - grid.center).getDistanceSquared() }
+        val before = widthOf(id)
+        rule.onNodeWithTag("grid").performTouchInput {
+            down(0, center - Offset(200f, 0f)); down(1, center + Offset(200f, 0f))
+            moveTo(0, center - Offset(160f, 0f)); moveTo(1, center + Offset(160f, 0f))
+        }
+        rule.waitForIdle()
+        assertEquals("0.8 times as wide although the grid now has nine columns", 0.8f, widthOf(id).width / before.width, 0.04f)
+        assertEquals("columns=9", columns())
+        rule.onNodeWithTag("grid").performTouchInput { moveTo(0, center - Offset(120f, 0f)); moveTo(1, center + Offset(120f, 0f)); up(0); up(1) }
+        rule.waitForIdle()
+        assertEquals("columns=9", columns())
+        assertEquals("the photo between the fingers moved", grid.center.y, widthOf(id).center.y, before.height)
+    }
 }

@@ -138,4 +138,6 @@
     <string name="crash_clear">Delete the report</string>
     <string name="speed_before">Before the app starts working</string>
     <string name="speed_read">Reading the index file</string>
+    <string name="favourite_not_saved">%1$d favourite changes could not be saved: Nextcloud did not accept them.</string>
+    <string name="favourite_waiting">Kept on this phone. It is sent when Nextcloud can be reached.</string>
 </resources>

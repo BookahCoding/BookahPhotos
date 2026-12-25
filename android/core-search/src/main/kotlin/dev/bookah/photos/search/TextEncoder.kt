@@ -57,9 +57,9 @@ class SearchEngine(private val vectors: VectorIndex?, private val modelId: Strin
     }
 
     /** Best [k] files for a typed question; empty for a blank one or when search is blocked. */
-    fun search(question: String, k: Int = 200): List<Hit> {
+    fun search(question: String, k: Int = 200, within: Set<Long>? = null): List<Hit> {
         val q = question.trim()
         if (q.isEmpty() || blocked() != null) return emptyList()
-        return vectors!!.search(encoder!!.encode(q), k)
+        return vectors!!.search(encoder!!.encode(q), k, within)
     }
 }

@@ -6,6 +6,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +44,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.composed
 import androidx.compose.ui.Alignment
@@ -49,12 +55,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +82,8 @@ import dev.bookah.photos.data.LibraryIndex
 import dev.bookah.photos.design.PhotoTheme
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /** Column counts of the pinch steps (plan 6.3): big cells to the overview. */
@@ -81,7 +91,7 @@ val ColumnSteps = intArrayOf(3, 5, 9, 16)
 
 /**
  * The continuous grid. Items are padded at the very start so the last row is full: the newest photo sits at the bottom right.
- * The grid opens scrolled to the newest. Pinch changes the number of columns in steps; the item at the top stays at the top.
+ * The grid opens scrolled to the newest. Pinching resizes the tiles with the fingers and ends on one of the column steps; the photo between the fingers stays there.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -117,8 +127,21 @@ fun AllGrid(
     val idAtNow = rememberUpdatedState<(Int) -> Long>({ i -> libNow.value.ids[i] })
     val sizePx = if (columns <= 3) 512 else 256
     val labeller = rememberPhotoLabeller()
+    val zoom = remember { PinchZoom() }
+    val shownColumns = remember { intArrayOf(columns) }
+    SideEffect {
+        // Here and not in the gesture: the next touch can lay the grid out before the new columns have reached it, and the request would be used up on the old ones.
+        if (shownColumns[0] != columns) {
+            shownColumns[0] = columns
+            if (zoom.keepAnchor) {
+                val info = state.layoutInfo
+                state.requestScrollToItem(zoom.anchor + pad, (info.beforeContentPadding - (zoom.origin.y - info.viewportSize.width / columns / 2f)).roundToInt())
+            }
+            zoom.keepAnchor = false
+        }
+    }
     Box(
-        modifier.fillMaxSize().pinchColumns(columns, onColumns).dragSelect(state, countNow, idAtNow, padNowState, selectingNow, selectedNow, onStartNow, onRangeNow).semantics { stateDescription = "columns=$columns" }.testTag("grid"),
+        modifier.fillMaxSize().pinchColumns(zoom, lib, state, columns, onColumns).dragSelect(state, countNow, idAtNow, padNowState, selectingNow, selectedNow, onStartNow, onRangeNow).semantics { stateDescription = "columns=$columns" }.testTag("grid"),
     ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
@@ -126,7 +149,11 @@ fun AllGrid(
             contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
             horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val k = zoom.scale(columns)
+                scaleX = k; scaleY = k
+                if (k != 1f && size.width > 0f && size.height > 0f) transformOrigin = TransformOrigin(zoom.origin.x / size.width, zoom.origin.y / size.height)
+            },
         ) {
             items(total, contentType = { 0 }) { cell ->
                 val i = cell - pad
@@ -196,31 +223,83 @@ fun SelectMark(selected: Boolean) {
 }
 
 /**
- * Two-finger pinch changes the column step. It watches the events first and takes over only while two fingers are down, so the grid
- * does not scroll during the pinch. After a step it keeps consuming until every finger is lifted: otherwise the fingers that are still
- * moving would scroll the grid and throw the reader up or down the timeline. The pointer block never restarts (the current column
- * count is read through State), because a restart in the middle of a gesture would drop the fingers.
+ * The grid while two fingers pinch it. [effective] is how many columns would fit at the size the fingers ask for, for example 6.3; NaN when nobody pinches.
+ * The grid is laid out with the next step that has at least that many columns and drawn enlarged, so it always fills the screen and nothing is laid out per frame.
  */
-private fun Modifier.pinchColumns(columns: Int, onColumns: (Int) -> Unit): Modifier = composed {
-    val currentColumns by rememberUpdatedState(columns)
-    val currentOnColumns by rememberUpdatedState(onColumns)
+@Stable
+internal class PinchZoom {
+    var effective by mutableFloatStateOf(Float.NaN)
+    var origin by mutableStateOf(Offset.Zero)
+    var settling: Job? = null
+    /** The photo between the fingers: it stays there when the columns change. */
+    var anchor = 0
+    /** The columns are about to change: put [anchor] back between the fingers as soon as they have. */
+    var keepAnchor = false
+
+    fun scale(columns: Int): Float = effective.let { if (it.isNaN()) 1f else (columns / it).coerceAtLeast(1f) }
+
+    companion object {
+        fun stepFor(effective: Float): Int = ColumnSteps.firstOrNull { it >= effective * 0.9999f } ?: ColumnSteps.last()
+        fun nearestStep(effective: Float): Int = ColumnSteps.minBy { abs(ln(it / effective)) }
+    }
+}
+
+/**
+ * Two-finger pinch: the tiles grow and shrink with the fingers, and settle on the nearest column step when they are lifted. It watches the events first and takes
+ * over only while two fingers are down; after that it keeps consuming until every finger is lifted, otherwise the last finger would scroll the grid and throw the
+ * reader up or down the timeline. The pointer block never restarts (current values are read through State), because a restart would drop the fingers.
+ */
+private fun Modifier.pinchColumns(zoom: PinchZoom, lib: LibraryIndex, state: LazyGridState, columns: Int, onColumns: (Int) -> Unit): Modifier = composed {
+    val libNow by rememberUpdatedState(lib)
+    val columnsNow by rememberUpdatedState(columns)
+    val onColumnsNow by rememberUpdatedState(onColumns)
+    val scope = rememberCoroutineScope()
     Modifier.pointerInput(Unit) {
+        var laidOut = columnsNow
+        fun padOf(c: Int) = (c - libNow.size % c) % c
+        fun show(effective: Float) {
+            zoom.effective = effective
+            val step = PinchZoom.stepFor(effective)
+            if (step == laidOut) return
+            laidOut = step
+            onColumnsNow(step)
+            zoom.keepAnchor = true
+        }
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var scale = 1f
-            var stepped = false
+            var from = Float.NaN                                                       // set once the second finger is down
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (stepped || event.changes.size >= 2) {
-                    event.changes.forEach { it.consume() }
-                    if (!stepped) {
-                        scale *= event.calculateZoom()
-                        val step = ColumnSteps.indexOf(currentColumns).coerceAtLeast(0)
-                        if (scale > 1.35f && step > 0) { stepped = true; currentOnColumns(ColumnSteps[step - 1]) }          // spread: bigger cells
-                        else if (scale < 0.74f && step < ColumnSteps.lastIndex) { stepped = true; currentOnColumns(ColumnSteps[step + 1]) }  // pinch: more columns
+                if (from.isNaN() && event.changes.count { it.pressed } >= 2 && libNow.size > 0) {
+                    zoom.settling?.cancel()
+                    laidOut = columnsNow
+                    from = if (zoom.effective.isNaN()) laidOut.toFloat() else zoom.effective
+                    if (zoom.effective.isNaN()) {
+                        val at = event.calculateCentroid(useCurrent = true)
+                        zoom.origin = at
+                        val y = at.y - state.layoutInfo.beforeContentPadding
+                        val hit = state.layoutInfo.visibleItemsInfo.minByOrNull { (Offset(it.offset.x + it.size.width / 2f, it.offset.y + it.size.height / 2f) - Offset(at.x, y)).getDistanceSquared() }
+                        zoom.anchor = ((hit?.index ?: state.firstVisibleItemIndex) - padOf(laidOut)).coerceIn(0, libNow.size - 1)
                     }
                 }
+                if (!from.isNaN()) {
+                    event.changes.forEach { it.consume() }
+                    scale *= event.calculateZoom()
+                    var e = (from / scale).coerceIn(ColumnSteps.first() / 1.12f, ColumnSteps.last().toFloat())
+                    if (e > from && e < from * 1.05f) e = from                        // fingers are never quite still: do not flick to the next step and back
+                    show(e)
+                }
             } while (event.changes.any { it.pressed })
+            if (!from.isNaN()) {
+                val start = zoom.effective
+                val target = PinchZoom.nearestStep(start).toFloat()
+                zoom.settling = scope.launch {
+                    animate(start, target, animationSpec = tween(180)) { v, _ -> show(v) }
+                    show(target)
+                    zoom.effective = Float.NaN
+                }
+            }
         }
     }
 }

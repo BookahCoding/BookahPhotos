@@ -214,11 +214,7 @@ fun LibraryScreen(
                 } else {
                     AllGrid(
                         lib, previews, loader, columns,
-                        onColumns = { newCols ->
-                            val firstItem = (gridState.firstVisibleItemIndex - (columns - lib.size % columns) % columns).coerceAtLeast(0)
-                            columns = newCols
-                            jumpTo = firstItem
-                        },
+                        onColumns = { columns = it },                 // the grid keeps the photo between the fingers in place itself
                         selecting = selecting, selected = selected,
                         onToggle = { i -> val id = lib.ids[i]; selected = if (id in selected) selected - id else selected + id },
                         onStartSelect = { i -> selecting = true; selected = setOf(lib.ids[i]) },

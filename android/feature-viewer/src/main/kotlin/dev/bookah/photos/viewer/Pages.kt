@@ -4,12 +4,15 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,15 +23,23 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -46,6 +57,9 @@ import coil3.size.Size
 import dev.bookah.photos.data.AssetDetails
 import dev.bookah.photos.data.LibraryIndex
 import dev.bookah.photos.library.rememberPlaceholder
+
+/** How long a photo is on screen before its bigger preview is fetched. */
+internal const val SHARP_AFTER_MS = 350L
 
 /** Mime types Android can decode as originals; TIFF and RAW cannot be, so for them the large preview is the full picture. */
 internal fun decodableOriginal(mime: String) = mime in setOf("image/jpeg", "image/png", "image/heic", "image/heif", "image/webp", "image/gif")
@@ -96,6 +110,21 @@ fun PhotoPage(
                 ImageRequest.Builder(context).data(env.previews.fitUrl(id, 1024)).memoryCacheKey(key).diskCacheKey(key).crossfade(120).build()
             }
             AsyncImage(request, null, env.loader, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, onError = { previewFailed = true })
+            // Once the reader rests on a photo, a bigger preview: 1024 px is soft on a phone screen, most of all for upright photos (768 px across).
+            // Only this one page, one at a time, so flicking through does not load the server. TIFF is left out: its big previews take seconds to make.
+            var sharp by remember(id, etag) { mutableStateOf(false) }
+            LaunchedEffect(id, etag, active) {
+                if (!active || sharp) return@LaunchedEffect
+                kotlinx.coroutines.delay(SHARP_AFTER_MS)
+                if (env.sharpPreviews()) sharp = env.details(id)?.let { decodableOriginal(it.mime) } == true
+            }
+            if (sharp && !previewFailed) {
+                val sharpRequest = remember(id, etag) {
+                    ImageRequest.Builder(context).data(env.previews.fitUrl(id, 2048)).memoryCacheKey("v2048-$id-$etag").diskCacheKey("v2048-$id-$etag")
+                        .size(Size(2048, 2048)).crossfade(120).build()
+                }
+                AsyncImage(sharpRequest, null, env.loader, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
             val d = details
             if (zoom.zoomed && d != null) {
                 val request2 = remember(d.id, etag) {
@@ -142,6 +171,7 @@ fun VideoPage(
     var details by remember(id) { mutableStateOf<AssetDetails?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     var playing by remember(id) { mutableStateOf(false) }
+    val retry = remember(id) { arrayOf<() -> Unit>({}) }           // not state: only read when the button is pressed
     val localUri = lib.localUri[index]
     LaunchedEffect(id, active) { if (active && details == null && localUri == null) details = env.details(id) }
     val placeholder = rememberPlaceholder(id.hashCode(), lib.thumbhash[index])
@@ -159,7 +189,7 @@ fun VideoPage(
             DisposableEffect(player) {
                 val listener = object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) { failed = true }
-                    override fun onRenderedFirstFrame() { playing = true }
+                    override fun onRenderedFirstFrame() { playing = true; failed = false }
                 }
                 player.addListener(listener)
                 player.setMediaItem(MediaItem.fromUri(localUri ?: env.originalUrl(d!!.path)))
@@ -167,6 +197,14 @@ fun VideoPage(
                 player.playWhenReady = true
                 onDispose { player.removeListener(listener); player.release() }
             }
+            // leaving the app or locking the phone pauses the video; it waits at the same place, paused, until the reader presses play
+            val owner = LocalLifecycleOwner.current
+            DisposableEffect(player, owner) {
+                val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) player.pause() }
+                owner.lifecycle.addObserver(observer)
+                onDispose { owner.lifecycle.removeObserver(observer) }
+            }
+            retry[0] = { failed = false; player.prepare(); player.play() }            // goes on from where it stopped
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).also { view ->
@@ -193,12 +231,21 @@ fun VideoPage(
         } else if (active) {
             CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         }
-        if (failed) Text(stringResource(R.string.video_failed), Modifier.align(Alignment.Center).padding(32.dp), color = Color(0xCCFFFFFF))
+        if (failed) Column(
+            Modifier.align(Alignment.Center).padding(32.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xCC000000)).padding(16.dp).testTag("video-failed"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(stringResource(R.string.video_failed), color = Color.White)
+            TextButton(onClick = { retry[0]() }) { Text(stringResource(R.string.video_retry), color = Color.White) }
+        }
     }
 }
 
 private fun buildPlayer(context: Context, env: ViewerEnv): ExoPlayer {
     // DefaultDataSource opens content:// addresses (photos on this phone) itself and hands http(s) to OkHttp (Nextcloud)
     val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(env.okHttp))
-    return ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource)).build()
+    return ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource))
+        // a call or another app's sound pauses the video, and so does unplugging the headphones
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setHandleAudioBecomingNoisy(true).build()
 }

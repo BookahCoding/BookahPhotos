@@ -64,6 +64,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import dev.bookah.photos.data.LibraryIndex
+import dev.bookah.photos.data.Person
+import dev.bookah.photos.data.PhotoFilter
+import dev.bookah.photos.data.Place
 import dev.bookah.photos.design.PhotoTheme
 import dev.bookah.photos.library.PhotoImage
 import dev.bookah.photos.library.Previews
@@ -84,6 +87,8 @@ import dev.bookah.photos.search.TagLabel
 fun SearchPage(
     ui: SearchUi, lib: LibraryIndex, previews: Previews, loader: ImageLoader, actions: SearchActions, greek: Boolean,
     onOpen: (index: Int, orderIds: LongArray) -> Unit, onBack: () -> Unit, bottomPadding: Dp, modifier: Modifier = Modifier,
+    /** For the person and place filters (only people with a name are offered). */
+    people: List<Person> = emptyList(), places: List<Place> = emptyList(),
 ) {
     val c = PhotoTheme.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -92,13 +97,30 @@ fun SearchPage(
     val keyboard = LocalSoftwareKeyboardController.current
     val results = ui.results
     LaunchedEffect(Unit) { if (ui.results == null) runCatching { focus.requestFocus() } }
-    BackHandler(enabled = results != null) { actions.clearResults() }
+    var filter by remember { mutableStateOf(PhotoFilter()) }
+    // Back first closes the results, then takes the filters away, then leaves the page
+    BackHandler(enabled = results != null || filter.isActive) { if (results != null) actions.clearResults() else filter = PhotoFilter() }
 
-    val indices = remember(results, lib) { results?.let { lib.indicesOfIds(it.ids.asList()) } }
+    val fits = remember(filter, lib) { if (filter.isActive) filter.positions(lib) else null }
+    val fitIds = remember(fits, lib) { fits?.let { f -> HashSet<Long>(f.size * 2).apply { for (i in f) add(lib.ids[i]) } } }
+    // what is shown: the results that fit the filters (best first), or with only filters every photo that fits (newest first)
+    val shownIds = remember(results, fits, lib) {
+        when {
+            results != null -> if (fitIds == null) results.ids else results.ids.filter { it in fitIds }.toLongArray()
+            fits != null -> LongArray(fits.size) { lib.ids[fits[fits.size - 1 - it]] }
+            else -> null
+        }
+    }
+    val indices = remember(shownIds, lib) { shownIds?.let { lib.indicesOfIds(it.asList()) } }
+    fun changeFilter(f: PhotoFilter) {
+        filter = f
+        // a typed question is asked again among the photos that fit: the best 200 of the whole library may hold only a few of them
+        if (results != null && !results.viaCategory && ui.canSearch) actions.submit(results.title, if (f.isActive) f.positions(lib).mapTo(HashSet()) { lib.ids[it] } else null)
+    }
     fun submit(q: String) {
         text = q
         keyboard?.hide()
-        if (ui.canSearch) actions.submit(q)
+        if (ui.canSearch) actions.submit(q, fitIds)
     }
 
     Box(modifier.fillMaxSize().background(c.background)) {
@@ -107,10 +129,11 @@ fun SearchPage(
             contentPadding = PaddingValues(top = top + 76.dp, bottom = bottomPadding),
             horizontalArrangement = Arrangement.spacedBy(1.dp), verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
-            if (indices != null && results != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) { FilterRow(filter, ::changeFilter, lib, people, places, greek) }
+            if (indices != null && shownIds != null && !(ui.searching && results == null)) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                        Text(results.title, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(results?.title ?: stringResource(R.string.filter_results), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(stringResource(R.string.search_results_n, indices.size), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                     }
                 }
@@ -119,7 +142,7 @@ fun SearchPage(
                 } else {
                     items(indices.size) { n ->
                         val i = indices[n]
-                        PhotoImage(i, lib, 256, previews, loader, Modifier.aspectRatio(1f).testTag("search-tile-$n").clickable { onOpen(i, results.ids) })
+                        PhotoImage(i, lib, 256, previews, loader, Modifier.aspectRatio(1f).testTag("search-tile-$n").clickable { onOpen(i, shownIds) })
                     }
                 }
             } else {
@@ -158,7 +181,7 @@ fun SearchPage(
             Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = top).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.search_back), { if (results != null) actions.clearResults() else onBack() })
+            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.search_back), { if (results != null) actions.clearResults() else if (filter.isActive) filter = PhotoFilter() else onBack() })
             Spacer(Modifier.width(12.dp))
             Row(
                 Modifier.weight(1f).height(48.dp).clip(CircleShape).background(c.surface).padding(start = 14.dp, end = 0.dp),

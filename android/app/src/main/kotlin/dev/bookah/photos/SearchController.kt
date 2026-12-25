@@ -153,7 +153,7 @@ class SearchController(
         }
     }
 
-    override fun submit(question: String) {
+    override fun submit(question: String, within: Set<Long>?) {
         val q = question.trim()
         if (q.isEmpty()) return
         searchJob?.cancel()
@@ -165,7 +165,7 @@ class SearchController(
                 val v = vectors
                 if (e == null || v == null) emptyList() else {
                     val engineNow = SearchEngine(v, modelId, encoder)
-                    engineNow.search(q, 200).let { all ->
+                    engineNow.search(q, 200, within).let { all ->
                         // keep what is close to the best match (at least a screenful), so a nonsense tail is not shown
                         if (all.isEmpty()) all else { val cut = all.first().score - 0.08f; all.filterIndexed { i, h -> i < 24 || h.score >= cut } }
                     }

@@ -32,7 +32,8 @@ data class SearchUi(
 
 /** What the search page can ask for. */
 interface SearchActions {
-    fun submit(question: String)
+    /** [within]: only among these files (the filters of the page); null means the whole library. */
+    fun submit(question: String, within: Set<Long>? = null)
     fun pickCategory(label: TagLabel, greek: Boolean)
     fun clearResults()
     fun downloadModel()

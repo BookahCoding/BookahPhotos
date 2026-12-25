@@ -6,6 +6,9 @@ package dev.bookah.photos.data
  * will not have it either). Returns the photos group after group (newest group first, inside a group by file id).
  */
 object DuplicateGroups {
+    /** The copies of [group] that are still in the library, by file id. */
+    fun copies(groupOf: Map<Long, Long>, group: Long, present: (Long) -> Boolean): List<Long> = groupOf.filter { it.value == group && present(it.key) }.keys.sorted()
+
     fun visible(groupOf: Map<Long, Long>, present: (Long) -> Boolean): List<Long> {
         val byGroup = HashMap<Long, MutableList<Long>>()
         for ((id, g) in groupOf) if (present(id)) byGroup.getOrPut(g) { ArrayList() }.add(id)

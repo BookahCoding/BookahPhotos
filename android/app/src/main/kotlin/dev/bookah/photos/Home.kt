@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
@@ -68,6 +69,7 @@ private sealed interface Page {
     data object Trips : Page
     data object Hidden : Page
     data object Duplicates : Page
+    data class Compare(val group: Long) : Page
     class Album(val name: String) : Page
     data object Map : Page
     class Memory(val key: String) : Page
@@ -106,6 +108,7 @@ fun SignedInHome(
     var albumDelete by remember { mutableStateOf<String?>(null) }
     val albumBusy by vm.albums.busy.collectAsStateWithLifecycle()
     val albumMessage by vm.albums.message.collectAsStateWithLifecycle()
+    val favouritesMessage by vm.favourites.message.collectAsStateWithLifecycle()
     var noLockDialog by remember { mutableStateOf(false) }
     var mapCamera by remember { mutableStateOf<dev.bookah.photos.map.MapCamera?>(null) }      // kept while the reader looks at photos from the map
     var memoryUndo by remember { mutableStateOf<String?>(null) }
@@ -177,17 +180,17 @@ fun SignedInHome(
     BackHandler(enabled = viewer == null && stack.isEmpty() && (tab == Tab.Collections || showTabs)) { tab = Tab.Library; showTabs = false }
 
     // the viewer of the normal library can hide a photo; the viewer of the hidden photos can show it again and can neither share nor delete (they are not in the library)
-    val viewerEnv = remember(env) { ViewerEnv(env.previews, env.loader, env.okHttp, env.originalUrl, env.details, env.onBackUp, env.onDelete, onEdit = env.onEdit, onHide = { hideRequest = longArrayOf(it) }, onFavourite = { id, on -> vm.favourites.set(longArrayOf(id), on) }, onAddToAlbum = { albumPicker = longArrayOf(it) }) }
+    val viewerEnv = remember(env) { ViewerEnv(env.previews, env.loader, env.okHttp, env.originalUrl, env.details, env.onBackUp, env.onDelete, onEdit = env.onEdit, onHide = { hideRequest = longArrayOf(it) }, onFavourite = { id, on -> vm.favourites.set(longArrayOf(id), on) }, onAddToAlbum = { albumPicker = longArrayOf(it) }, sharpPreviews = env.sharpPreviews) }
     val albumEnvs = remember(env) { HashMap<String, ViewerEnv>() }
     fun albumEnv(name: String) = albumEnvs.getOrPut(name) {
         ViewerEnv(
             env.previews, env.loader, env.okHttp, env.originalUrl, env.details, env.onBackUp, env.onDelete, onEdit = env.onEdit, onHide = { hideRequest = longArrayOf(it) },
             onFavourite = { id, on -> vm.favourites.set(longArrayOf(id), on) }, onAddToAlbum = { albumPicker = longArrayOf(it) },
-            onRemoveFromAlbum = { id -> vm.albums.remove(name, longArrayOf(id)); viewer = null },
+            onRemoveFromAlbum = { id -> vm.albums.remove(name, longArrayOf(id)); viewer = null }, sharpPreviews = env.sharpPreviews,
         )
     }
     val hiddenEnv = remember(env) {
-        ViewerEnv(env.previews, env.loader, env.okHttp, env.originalUrl, env.details, onHide = { id -> vm.people.unhidePhotos(longArrayOf(id)); viewer = null }, hideIsUnhide = true, allowShare = false, allowDelete = false)
+        ViewerEnv(env.previews, env.loader, env.okHttp, env.originalUrl, env.details, onHide = { id -> vm.people.unhidePhotos(longArrayOf(id)); viewer = null }, hideIsUnhide = true, allowShare = false, allowDelete = false, sharpPreviews = env.sharpPreviews)
     }
     // hidden photos lock again when the app is left, and are kept out of screenshots and the recent apps list while they are on screen
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -294,7 +297,7 @@ fun SignedInHome(
             Page.Search -> SearchPage(
                 searchUi, shown, previews, loader, vm.search, greek = locale.language == "el",
                 onOpen = { index, ids -> viewer = ViewerRequest(shown.ids[index], ids, false) },
-                onBack = { stack = stack.dropLast(1) }, bottomPadding = bottomInset + 24.dp,
+                onBack = { stack = stack.dropLast(1) }, bottomPadding = bottomInset + 24.dp, people = people.people, places = state.places.places,
             )
             Page.Reorder -> ReorderScreen(state.prefs, vm::updatePrefs, onDone = { stack = stack.dropLast(1) })
             is Page.SeeAll -> CardGridPage(
@@ -335,10 +338,18 @@ fun SignedInHome(
             }
             Page.Duplicates -> dev.bookah.photos.collections.PhotoSetPage(
                 stringResource(dev.bookah.photos.collections.R.string.duplicates), shown, dupIndices, previews, loader, favourites,
-                onOpen = { viewer = ViewerRequest(shown.ids[it], LongArray(dupIndices.size) { n -> shown.ids[dupIndices[n]] }, false) },
+                onOpen = { i -> state.duplicates[shown.ids[i]]?.let { stack = stack + Page.Compare(it) } },
                 onBack = { stack = stack.dropLast(1) }, bottomPadding = bottomInset + 24.dp,
                 selection = setSelection, clearSelectionTick = setTick,
             )
+            is Page.Compare -> {
+                val copies = remember(page, shown, state.duplicates) { dev.bookah.photos.data.DuplicateGroups.copies(state.duplicates, page.group) { shown.indexOfId(it) != null } }
+                if (copies.size < 2) LaunchedEffect(page) { stack = stack.dropLast(1) }                       // one was deleted: nothing left to compare
+                else dev.bookah.photos.collections.DuplicateComparePage(
+                    shown, copies, previews, loader, env.details, onOpen = { viewer = ViewerRequest(it, copies.toLongArray(), false) }, onDelete = { vm.askDelete(longArrayOf(it)) },
+                    onBack = { stack = stack.dropLast(1) }, bottomPadding = bottomInset + 24.dp,
+                )
+            }
             Page.Hidden -> {
                 val hl = state.hiddenLibrary
                 val order = remember(hl) { IntArray(hl.size) { hl.size - 1 - it } }                          // newest first
@@ -484,6 +495,22 @@ fun SignedInHome(
                     vlib, start, if (req.hidden) hiddenEnv else if (req.album != null) albumEnv(req.album) else viewerEnv, if (req.fromLibrary) libraryController else noController,
                     onShare = { if (!req.hidden) vm.share(longArrayOf(it)) }, onClose = { viewer = null }, order = order, favourites = favourites,
                 )
+            }
+        }
+
+        // over the viewer too: hearts are mostly tapped there
+        favouritesMessage?.let { m ->
+            LaunchedEffect(m) { kotlinx.coroutines.delay(5_000); vm.favourites.clearMessage() }
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 180.dp, start = 20.dp, end = 20.dp).fillMaxWidth().testTag("favourites-message")
+                    .clip(RoundedCornerShape(16.dp)).background(PhotoTheme.colors.surface).padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when (m) { is FavouritesMessage.NotSaved -> stringResource(R.string.favourite_not_saved, m.count); FavouritesMessage.Waiting -> stringResource(R.string.favourite_waiting) },
+                    Modifier.weight(1f).padding(vertical = 12.dp), color = PhotoTheme.colors.textPrimary,
+                )
+                TextButton(onClick = { vm.favourites.clearMessage() }) { Text(stringResource(R.string.ok)) }
             }
         }
 

@@ -126,4 +126,32 @@ class ViewerSmoothnessTest {
         Thread.sleep(900); rule.waitForIdle()
         assertTrue("the photo disappeared while zooming (green=${green()})", green() > 200)
     }
+
+    private fun showForSharp(allowed: Boolean, mime: String = "image/jpeg"): MutableList<Pair<Long, Int>> {
+        val fits: MutableList<Pair<Long, Int>> = Collections.synchronizedList(ArrayList())
+        val env = ViewerEnv(
+            previews = object : Previews {
+                override fun url(fileId: Long, size: Int) = "http://127.0.0.1:9/p/$fileId"
+                override fun fitUrl(fileId: Long, size: Int): String { fits.add(fileId to size); return "http://127.0.0.1:9/f/$fileId/$size" }
+            },
+            // every picture loads (a plain colour): without the first preview there is nothing to sharpen
+            loader = ImageLoader.Builder(InstrumentationRegistry.getInstrumentation().targetContext).components {
+                add(coil3.intercept.Interceptor { chain ->
+                    coil3.request.SuccessResult(coil3.ColorImage(0xFF336699.toInt()), chain.request, coil3.decode.DataSource.MEMORY)
+                })
+            }.build(),
+            okHttp = okhttp3.OkHttpClient(), originalUrl = { "http://127.0.0.1:9/o/$it" }, sharpPreviews = { allowed },
+            details = { id -> dev.bookah.photos.data.AssetDetails(id, "Photos/x", mime, 1, 10, 10, null, 0, 0, false, null, null, null, null, null, null, null, 0) },
+        )
+        rule.setContent { BookahPhotosTheme { ViewerOverlay(lib(30), 10, env, LibraryController(), onShare = {}, onClose = {}) } }
+        rule.waitForIdle(); Thread.sleep(SHARP_AFTER_MS * 3); rule.waitForIdle()
+        return fits
+    }
+
+    @Test fun aPhotoTheReaderRestsOnGetsABiggerPreviewAndItsNeighboursDoNot() =
+        assertEquals(listOf(110L), showForSharp(allowed = true).filter { it.second == 2048 }.map { it.first }.distinct())
+
+    @Test fun onMobileDataTheSmallPreviewIsEnough() = assertEquals(0, showForSharp(allowed = false).count { it.second == 2048 })
+
+    @Test fun aScanDoesNotAskForItsSlowBigPreview() = assertEquals(0, showForSharp(allowed = true, mime = "image/tiff").count { it.second == 2048 })
 }

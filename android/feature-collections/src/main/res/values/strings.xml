@@ -85,7 +85,7 @@
     <string name="select">Select</string>
     <string name="selfies">Selfies</string>
     <string name="motion_photos">Motion photos</string>
-    <string name="duplicates">Duplicates</string>
+    <string name="duplicates">Possible duplicates</string>
     <string name="duplicates_count">%1$d photos</string>
     <string name="face_of">Face of %1$s</string>
     <string name="who_is_this">Who is this?</string>
@@ -98,4 +98,15 @@
     <string name="who_pick_title">Who are these %1$d faces?</string>
     <string name="face_unknown">Face of somebody not named yet</string>
     <string name="who_entry">Who is this? (%1$d faces)</string>
+    <string name="compare_title">Compare copies</string>
+    <string name="compare_note">These files have the same size, date and dimensions. What differs is in bold. Look at the pictures before you delete one.</string>
+    <string name="compare_folder">Folder</string>
+    <string name="compare_name">File name</string>
+    <string name="compare_size">Size</string>
+    <string name="compare_taken">Taken</string>
+    <string name="compare_camera">Camera</string>
+    <string name="compare_phone">On this phone</string>
+    <string name="compare_yes">Yes</string>
+    <string name="compare_no">No</string>
+    <string name="compare_delete">Delete this copy</string>
 </resources>
