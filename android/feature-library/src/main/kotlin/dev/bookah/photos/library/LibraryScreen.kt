@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,6 +38,7 @@ import dev.bookah.photos.data.LibraryIndex
 import dev.bookah.photos.data.FavouritesOverlay
 import dev.bookah.photos.data.Source
 import dev.bookah.photos.design.PhotoTheme
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -124,16 +126,18 @@ fun LibraryScreen(
     LaunchedEffect(lib) {
         if (anchorId != Long.MIN_VALUE && lib.size > 0) {
             val padNow = (columns - lib.size % columns) % columns
-            if (anchorAtEnd) gridState.scrollToItem(lib.size + padNow - 1)
-            else lib.indexOfId(anchorId)?.let { gridState.scrollToItem(it + padNow) }
+            // in a job of its own: a finger that takes over the scroll ends this job, not the following below
+            launch {
+                if (anchorAtEnd) gridState.scrollToItem(lib.size + padNow - 1)
+                else lib.indexOfId(anchorId)?.let { gridState.scrollToItem(it + padNow) }
+            }.join()
         }
-    }
-    androidx.compose.runtime.SideEffect {
-        val padNow = (columns - lib.size % columns) % columns
-        val first = (gridState.firstVisibleItemIndex - padNow).coerceIn(0, (lib.size - 1).coerceAtLeast(0))
-        if (lib.size > 0) anchor[0] = lib.ids[first]
-        val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        anchor[1] = if (last >= lib.size + padNow - 1) 1L else 0L
+        // then follow the reader: every scroll, not only the ones that happen to change the text in the header
+        if (lib.size > 0) snapshotFlow { gridState.firstVisibleItemIndex to (gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) }.collect { (first, last) ->
+            val padNow = (columns - lib.size % columns) % columns
+            anchor[0] = lib.ids[(first - padNow).coerceIn(0, lib.size - 1)]
+            anchor[1] = if (last >= lib.size + padNow - 1) 1L else 0L
+        }
     }
     val unknown = stringResource(R.string.unknown_date)
 
@@ -175,13 +179,15 @@ fun LibraryScreen(
 
     BackHandler(enabled = selecting) { selecting = false; selected = emptySet() }
 
+    // which photos are on screen; the text is only made again when this changes, not for every frame of a scroll
+    val onScreen by remember { derivedStateOf { gridState.firstVisibleItemIndex to (gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: gridState.firstVisibleItemIndex) } }
     val subtitle by remember(lib, mode, columns) {
         derivedStateOf {
             when (mode) {
                 LibraryMode.All -> {
                     val padNow = (columns - lib.size % columns) % columns
-                    val first = gridState.firstVisibleItemIndex - padNow
-                    val last = (gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: gridState.firstVisibleItemIndex) - padNow
+                    val first = onScreen.first - padNow
+                    val last = onScreen.second - padNow
                     if (lib.size == 0) "" else if (last >= lib.size - 1) "" else lib.rangeLabel(first.coerceAtLeast(0), last, locale, unknown)
                 }
                 else -> ""

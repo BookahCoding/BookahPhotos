@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,6 +53,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -235,42 +236,46 @@ fun FastScroller(
     locale: Locale,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     var dragging by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(0f) }
     val unknown = stringResource(R.string.unknown_date)
     val pad = (columns - lib.size % columns) % columns
-    val total = lib.size + pad
-    val current by remember { derivedStateOf { if (total <= 1) 0f else state.firstVisibleItemIndex.toFloat() / (total - 1) } }
-    val shown = if (dragging) fraction else current
-    val itemIndex = ((shown * (total - 1)).roundToInt() - pad).coerceIn(0, (lib.size - 1).coerceAtLeast(0))
-    val density = LocalDensity.current
+    // read through State: the gesture block and the calculations below outlive a change of the columns, the filter or the library
+    val last by rememberUpdatedState((lib.size + pad - 1).coerceAtLeast(0))
+    /** Where the handle is, 0 to 1. Only read while placing or drawing, so scrolling moves the handle without rebuilding anything. */
+    fun shown(): Float = if (dragging) fraction else if (last == 0) 0f else (state.firstVisibleItemIndex.toFloat() / last).coerceIn(0f, 1f)
+    // the grid follows the newest finger position, one jump per frame; positions it could not keep up with are skipped, not queued
+    // (a channel that keeps only the newest: the last position still arrives when the finger is lifted right after a quick drag)
+    val jumps = remember { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(state) {
+        for (item in jumps) launch { state.scrollToItem(item) }.join()       // its own job: a finger on the grid may end this jump, not the ones after it
+    }
+    fun dragTo(y: Float, height: Int) { fraction = (y / height).coerceIn(0f, 1f); jumps.trySend((fraction * last).roundToInt()) }
     val thumbH = 44.dp
     BoxWithConstraints(
-        modifier.fillMaxHeight().width(36.dp).padding(top = topPadding, bottom = bottomPadding)
-            .pointerInput(total) {
+        modifier.fillMaxHeight().width(36.dp).padding(top = topPadding, bottom = bottomPadding).testTag("fast-scroller")
+            .pointerInput(Unit) {
                 detectVerticalDragGestures(
-                    onDragStart = { dragging = true; fraction = (it.y / size.height).coerceIn(0f, 1f) },
+                    onDragStart = { dragging = true; dragTo(it.y, size.height) },
                     onDragEnd = { dragging = false },
                     onDragCancel = { dragging = false },
-                ) { change, _ ->
-                    fraction = (change.position.y / size.height).coerceIn(0f, 1f)
-                    scope.launch { state.scrollToItem((fraction * (total - 1)).roundToInt()) }
-                }
+                ) { change, _ -> dragTo(change.position.y, size.height) }
             },
     ) {
-        val travel = (maxHeight - thumbH).coerceAtLeast(0.dp)
-        val y = travel * shown
+        val travel = with(LocalDensity.current) { (maxHeight - thumbH).coerceAtLeast(0.dp).toPx() }
         // the visible handle: a slim rounded bar, wider while dragging
         Box(
-            Modifier.align(Alignment.TopEnd).offset(y = y).padding(end = 4.dp).width(if (dragging) 6.dp else 4.dp).height(thumbH)
-                .clip(RoundedCornerShape(3.dp)).background(PhotoTheme.colors.textSecondary.copy(alpha = if (dragging) 0.9f else 0.5f)),
+            Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (travel * shown()).roundToInt()) }.padding(end = 4.dp).width(if (dragging) 6.dp else 4.dp).height(thumbH)
+                .testTag("fast-scroll-handle").clip(RoundedCornerShape(3.dp)).background(PhotoTheme.colors.textSecondary.copy(alpha = if (dragging) 0.9f else 0.5f)),
         )
         if (dragging && lib.size > 0) {
+            val label by remember(lib, pad, locale, unknown) {
+                derivedStateOf { lib.monthYearLabel(((fraction * last).roundToInt() - pad).coerceIn(0, lib.size - 1), locale, unknown) }
+            }
             Box(
-                Modifier.align(Alignment.TopEnd).offset(x = (-24).dp, y = y).clip(RoundedCornerShape(16.dp))
+                Modifier.align(Alignment.TopEnd).offset { IntOffset(-24.dp.roundToPx(), (travel * shown()).roundToInt()) }.clip(RoundedCornerShape(16.dp))
                     .background(PhotoTheme.colors.barFill).padding(horizontal = 14.dp, vertical = 8.dp),
-            ) { Text(lib.monthYearLabel(itemIndex, locale, unknown), style = MaterialTheme.typography.titleMedium, color = PhotoTheme.colors.textPrimary) }
+            ) { Text(label, style = MaterialTheme.typography.titleMedium, color = PhotoTheme.colors.textPrimary) }
         }
     }
 }

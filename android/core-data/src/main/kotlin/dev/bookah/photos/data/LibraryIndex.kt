@@ -89,6 +89,9 @@ class LibraryIndex private constructor(rows: List<AssetRow>) {
 
     private val idToIndex: HashMap<Long, Int> by lazy { HashMap<Long, Int>(size * 2).also { m -> for (i in 0 until size) m[ids[i]] = i } }
 
+    /** Does the lazy work now. Called off the main thread right after building, so the first tap or page never waits for it. */
+    fun warmUp(): LibraryIndex { idToIndex.size; return this }
+
     /** Position of a Nextcloud file id in the library, or null when the index does not hold it (yet). */
     fun indexOfId(id: Long): Int? = idToIndex[id]
 
@@ -163,13 +166,13 @@ class LibraryIndex private constructor(rows: List<AssetRow>) {
         if (da == 0 && db == 0) return unknownLabel
         val start = toDate(if (da == 0) day[undatedCount.coerceAtMost(size - 1)] else da)
         val end = toDate(db)
-        val full = DateTimeFormatter.ofPattern("d MMM yyyy", locale)
+        val full = format("d MMM yyyy", locale)
         return when {
             start == end -> start.format(full)
             start.year == end.year && start.month == end.month ->
                 "${start.dayOfMonth} – ${end.format(full)}"
             start.year == end.year ->
-                "${start.format(DateTimeFormatter.ofPattern("d MMM", locale))} – ${end.format(full)}"
+                "${start.format(format("d MMM", locale))} – ${end.format(full)}"
             else -> "${start.format(full)} – ${end.format(full)}"
         }
     }
@@ -179,10 +182,14 @@ class LibraryIndex private constructor(rows: List<AssetRow>) {
         if (size == 0) return ""
         val d = day[i.coerceIn(0, size - 1)]
         if (d == 0) return unknownLabel
-        return toDate(d).format(DateTimeFormatter.ofPattern("LLL yyyy", locale))
+        return toDate(d).format(format("LLL yyyy", locale))
     }
 
     companion object {
+        private val formats = java.util.concurrent.ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+        /** Labels are made while scrolling: a pattern is read once, not for every frame. */
+        private fun format(pattern: String, locale: Locale) = formats.getOrPut(pattern to locale) { DateTimeFormatter.ofPattern(pattern, locale) }
+
         const val FLAG_VIDEO = 1
         const val FLAG_SCREENSHOT = 2
         const val FLAG_PANORAMA = 8

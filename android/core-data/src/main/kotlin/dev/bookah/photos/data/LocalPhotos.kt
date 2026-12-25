@@ -6,7 +6,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** One photo or video of this phone, as MediaStore reports it. */
-class LocalRow(
+data class LocalRow(          // a data class: "nothing changed on the phone" is a plain comparison of two readings
     val mediaId: Long,
     val uri: String,
     val name: String,

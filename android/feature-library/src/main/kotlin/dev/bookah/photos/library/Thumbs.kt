@@ -24,7 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
+import coil3.request.transitionFactory
 import dev.bookah.photos.data.ThumbHash
 import dev.bookah.photos.design.PhotoTheme
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +45,16 @@ private val localThumbCache = object : LruCache<String, ImageBitmap>(LOCAL_THUMB
     override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
 }
 
+/** A few at a time: a fast scroll past hundreds of photos then drops the ones that are off the screen again instead of reading them all at once. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private val localThumbDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+/** A picture from the network fades in; one that is already on the phone is simply there, so scrolling back does not shimmer. */
+private val fadeFromNetwork = coil3.transition.Transition.Factory { target, result ->
+    if ((result as? coil3.request.SuccessResult)?.dataSource == coil3.decode.DataSource.NETWORK) coil3.transition.CrossfadeTransition(target, result, 150)
+    else coil3.transition.Transition.Factory.NONE.create(target, result)
+}
+
 /** Limited by size, not by count: 500 pictures of the three-column grid would be about half a gigabyte. */
 internal const val LOCAL_THUMB_BYTES = 96 * 1024 * 1024
 
@@ -62,7 +72,7 @@ fun LocalThumb(uri: String, sizePx: Int, modifier: Modifier = Modifier, fit: Boo
     var bitmap by remember(key) { mutableStateOf(localThumbCache.get(key)) }
     LaunchedEffect(key) {
         if (bitmap == null) {
-            bitmap = withContext(Dispatchers.IO) {
+            bitmap = withContext(localThumbDispatcher) {
                 runCatching { context.contentResolver.loadThumbnail(Uri.parse(uri), android.util.Size(sizePx, sizePx), null).asImageBitmap() }.getOrNull()
             }?.also { localThumbCache.put(key, it) }
         }
@@ -117,7 +127,7 @@ fun PhotoImage(
                 // while a bigger preview is made and loaded, show the smaller one that is probably already in memory (a cold 512 px preview
                 // can take a moment on the server), then crossfade
                 ImageRequest.Builder(context).data(previews.url(id, sizePx)).memoryCacheKey(key).diskCacheKey(key)
-                    .placeholderMemoryCacheKey(if (sizePx > 256) "p256-$id-$etag" else null).crossfade(150).build()
+                    .placeholderMemoryCacheKey(if (sizePx > 256) "p256-$id-$etag" else null).transitionFactory(fadeFromNetwork).build()
             }
             // about 2% of the library has no preview in Nextcloud (some HEIC and big JPEG files, some videos): those cells get a quiet picture glyph
             var failed by remember(request) { mutableStateOf(false) }

@@ -65,12 +65,13 @@ object ThumbHash {
         val w = if (ratio > 1) 32 else max(1, (32 * ratio).roundToInt())
         val h = if (ratio > 1) max(1, (32 / ratio).roundToInt()) else 32
         val out = IntArray(w * h)
-        val fx = FloatArray(max(lx, if (hasAlpha) 5 else 3))
+        // the cosines depend only on the column (or the row): worked out once each, not again for every pixel
+        val fxOf = Array(w) { x -> FloatArray(max(lx, if (hasAlpha) 5 else 3)) { cx -> cos(PI / w * (x + 0.5) * cx).toFloat() } }
         val fy = FloatArray(max(ly, if (hasAlpha) 5 else 3))
         for (y in 0 until h) {
             for (cy in fy.indices) fy[cy] = cos(PI / h * (y + 0.5) * cy).toFloat()
             for (x in 0 until w) {
-                for (cx in fx.indices) fx[cx] = cos(PI / w * (x + 0.5) * cx).toFloat()
+                val fx = fxOf[x]
                 var l = lDc; var p = pDc; var q = qDc; var a = aDc
                 var j = 0
                 for (cy in 0 until ly) {

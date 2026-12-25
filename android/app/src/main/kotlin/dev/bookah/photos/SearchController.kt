@@ -92,8 +92,8 @@ class SearchController(
             val installed = withContext(Dispatchers.IO) { modelStore.installed() }
             if (installed != null) {
                 modelId = installed.manifest.modelId
-                _ui.update { it.copy(model = ModelUi.Loading, blocked = blockedNow()) }
-                ensureEngine()
+                // On the phone and ready to use. It is read into memory (about 180 MB) when the search page opens, not at every start of the app.
+                _ui.update { it.copy(model = ModelUi.Ready, blocked = blockedNow()) }
                 return@launch
             }
             val s = session() ?: return@launch _ui.update { it.copy(model = ModelUi.NotPublished) }
@@ -119,6 +119,7 @@ class SearchController(
                 val manifest = sync.fetchManifest() ?: return@launch _ui.update { it.copy(model = ModelUi.NotPublished) }
                 _ui.update { it.copy(model = ModelUi.Downloading(0, manifest.totalSize)) }
                 sync.download(manifest) { done, total -> _ui.update { u -> if (u.model is ModelUi.Downloading) u.copy(model = ModelUi.Downloading(done, total)) else u } }
+                engineLock.withLock { encoder?.close(); encoder = null; engine = null }          // a new model replaces the one in memory
                 refreshModel()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -128,6 +129,9 @@ class SearchController(
         }
     }
 
+    /** The search page opened: read the model now, while the reader types, so the first question does not wait for it. */
+    fun warmUp() { if (engine == null) scope.launch { if (modelId != null) ensureEngine() } }
+
     /** Loads the tokenizer and the model into memory once; later searches reuse them. */
     private suspend fun ensureEngine(): SearchEngine? = withContext(Dispatchers.Default) {
         engineLock.withLock {
@@ -135,9 +139,8 @@ class SearchController(
             val installed = modelStore.installed()
             if (installed == null) { _ui.update { it.copy(model = ModelUi.NotPublished) }; return@withLock null }
             try {
-                val tokenizer = PhoneTokenizer.load(installed.tokenizer)
-                val enc = OnnxQueryEncoder(installed, tokenizer)
-                encoder?.close(); encoder = enc
+                // the model stays in memory when only the index changed
+                val enc = encoder ?: OnnxQueryEncoder(installed, PhoneTokenizer.load(installed.tokenizer)).also { encoder = it }
                 modelId = installed.manifest.modelId
                 val e = SearchEngine(vectors, modelId, enc)
                 engine = e

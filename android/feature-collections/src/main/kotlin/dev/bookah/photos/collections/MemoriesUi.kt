@@ -130,16 +130,24 @@ fun MemoryPlayer(
         }
     }
     Box(modifier.fillMaxSize().background(Color.Black).testTag("memory-player").semantics { stateDescription = "${pager.currentPage + 1}/${positions.size}" }) {
-        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+        // the next picture is fetched while this one is on screen
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             val i = positions[page]
             Box(Modifier.fillMaxSize()) {
                 PhotoImage(i, lib, 256, previews, loader, Modifier.fillMaxSize())             // the placeholder and a small picture, at once
-                if (lib.localUri[i] == null && !lib.isRaw[i]) {
+                val localUri = lib.localUri[i]
+                if (localUri != null || !lib.isRaw[i]) {
                     val id = lib.ids[i]
-                    val request = remember(id) { ImageRequest.Builder(context).data(previews.fitUrl(id, 1024)).crossfade(200).build() }
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.0f))) {
-                        AsyncImage(request, null, loader, Modifier.fillMaxSize().background(Color.Black), contentScale = ContentScale.Fit)
+                    val etag = lib.etagHash[i]
+                    val request = remember(id, localUri) {
+                        // the same names as in the viewer, so a picture seen there is not downloaded again here (and the other way round)
+                        val key = if (localUri != null) "loc-$localUri-false" else "v1024-$id-$etag"
+                        ImageRequest.Builder(context).data(localUri ?: previews.fitUrl(id, 1024)).memoryCacheKey(key).crossfade(200)
+                            .apply { if (localUri != null) size(coil3.size.Size(1600, 1600)) else diskCacheKey(key) }.build()
                     }
+                    // the black behind the picture comes with it: until then the small picture stays visible instead of a black screen
+                    var there by remember(request) { mutableStateOf(false) }
+                    AsyncImage(request, null, loader, Modifier.fillMaxSize().then(if (there) Modifier.background(Color.Black) else Modifier), contentScale = ContentScale.Fit, onSuccess = { there = true })
                 }
             }
         }

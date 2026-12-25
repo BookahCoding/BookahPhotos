@@ -163,7 +163,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val session = sessions.load()
-            _state.update { it.copy(loaded = true, session = session, info = currentInfo(), lists = listsCache.read(), allowMobileData = settings.getBoolean("mobile_data", false)) }
+            val lists = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { listsCache.read() }
+            _state.update { it.copy(loaded = true, session = session, lists = lists, allowMobileData = settings.getBoolean("mobile_data", false)) }
+            launch { val info = currentInfo(); _state.update { if (it.info == null && it.session != null) it.copy(info = info) else it } }      // only Settings needs it: the screen does not wait
             launch { prefsStore.flow.collect { p -> _state.update { it.copy(prefs = p) } } }
             // hiding and showing photos is applied at once, before BookahPC has seen the correction
             launch { people.state.map { it.hiddenPhotoDelta }.distinctUntilChanged().collect { d -> hiddenDelta = d; if (snapshotRows.isNotEmpty() || hiddenSnapshotRows.isNotEmpty()) rebuild() } }
@@ -172,7 +174,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun currentInfo(): SnapshotInfo? = store.currentFile()?.let(SnapshotReader::info)
+    /** Counts the whole index file, so never on the main thread. */
+    private suspend fun currentInfo(): SnapshotInfo? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.currentFile()?.let(SnapshotReader::info) }
 
     /** Phone copies to move to Android's trash: the activity asks the system (which shows its own consent dialog). */
     private val _trashRequests = kotlinx.coroutines.flow.MutableSharedFlow<List<android.net.Uri>>(extraBufferCapacity = 1)
@@ -286,7 +289,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             deleted.load()
             if (deleted.ids.isNotEmpty()) deleted.prune((snapshotRows.asSequence() + hiddenSnapshotRows.asSequence()).mapTo(HashSet()) { it.id })
             readMs = android.os.SystemClock.elapsedRealtime() - readStart
-            search.onSnapshot(file)                                   // the vectors and tags of this snapshot (in the background)
             people.onSnapshot(file)                                   // people and the reader's corrections (in the background)
             // duplicates, memories and places are not needed to show the library: they are read in the background while the grid is already being built
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -297,12 +299,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (extraFiles.isEmpty()) extraFiles = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { extraCache.read() }
+        snapshotRead = true
         rebuild()
+        if (file != null) search.onSnapshot(file)                     // the vectors and tags of this snapshot, in the background once the photos are on screen
     }
+
+    /** False until the index file was read once: a library of only the phone's photos must not flash by before the real one. */
+    private var snapshotRead = false
 
     /** Called by the screen when the media permission changes (or the app comes back to the front). */
     fun setLocalAccess(access: LocalAccess) {
-        if (access == _state.value.localAccess && localRows.isNotEmpty() == (access != LocalAccess.None)) return
+        // always read again when the app comes to the front: nobody listened for new photos while it was away. Nothing is rebuilt when nothing changed.
         _state.update { it.copy(localAccess = access) }
         reloadLocals()
     }
@@ -314,12 +321,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val access = _state.value.localAccess
         val rows = if (access == LocalAccess.None) emptyList()
         else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.bookah.photos.data.LocalPhotosReader.read(getApplication()) }
+        if (rows == localRows) return          // the media store reports many changes that have nothing to do with the photos
         localRows = rows
         localById = rows.associateBy { it.mediaId }
         rebuild()
     }
 
     private suspend fun rebuild() = rebuildLock.withLock {
+        if (!snapshotRead) return@withLock
         val t0 = android.os.SystemClock.elapsedRealtime()
         val (lib, stats, hiddenLib) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             // files uploaded after the index was made, unless the index already holds them
@@ -329,7 +338,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // hidden photos take part in the merge (so their phone copies are hidden with them) and are then taken out of the library
             val hidden = dev.bookah.photos.data.HiddenPhotos.effective(hiddenSnapshotRows.mapTo(HashSet()) { it.id }, hiddenDelta)
             val merged = dev.bookah.photos.data.LocalMerge.merge((snapshotRows + hiddenSnapshotRows).filter { it.id !in gone } + extra, localRows, hidden = hidden)
-            Triple(LibraryIndex.build(merged.rows), merged.stats, LibraryIndex.build(merged.hiddenRows))
+            Triple(LibraryIndex.build(merged.rows).warmUp(), merged.stats, LibraryIndex.build(merged.hiddenRows))
         }
         val mergeMs = android.os.SystemClock.elapsedRealtime() - t0
         _state.update {
@@ -553,7 +562,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(sync = SyncUi.Done(result)) }
                 return@launch
             }
-            _state.update { it.copy(sync = SyncUi.Done(result), info = currentInfo() ?: it.info) }
+            val info = if (result is SyncResult.Updated || _state.value.info == null) currentInfo() else null
+            _state.update { it.copy(sync = SyncUi.Done(result), info = info ?: it.info) }
             if (result is SyncResult.Updated) loadLibrary()
             if (result is SyncResult.Updated || result is SyncResult.UpToDate) { refreshLists(); refreshNewFiles(); search.ensureModelChecked(); favourites.flush() }
         }
@@ -588,6 +598,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         listsCache.clear()
         extraCache.clear()
         extraFiles = emptyList()
+        snapshotRows = emptyList()
+        hiddenSnapshotRows = emptyList()
         deleted.clear()
         File(getApplication<Application>().cacheDir, "thumbs").deleteRecursively()
         File(getApplication<Application>().cacheDir, "fallback-thumbs").deleteRecursively()

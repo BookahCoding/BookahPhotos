@@ -72,4 +72,12 @@ class ModelTest {
         assertEquals(2, m.of(SectionId.MediaTypes).first { it.key == "m-selfies" }.count)
         assertTrue(CollectionsModel.build(lib(), null, labels, Locale.ENGLISH).of(SectionId.MediaTypes).none { it.key == "m-selfies" || it.key == "m-motion" })
     }
+
+    @Test fun `building Collections for a library of 25,000 photos`() {
+        val big = LibraryIndex.build((0 until 25_000).map { row(it + 1L, 20100101 + it % 28 + (it / 2_100) * 10_000, flags = if (it % 12 == 0) LibraryIndex.FLAG_VIDEO else 0) })
+        repeat(15) { CollectionsModel.build(big, null, labels, Locale.ENGLISH) }
+        val t0 = System.nanoTime()
+        repeat(10) { CollectionsModel.build(big, null, labels, Locale.ENGLISH) }
+        println("CollectionsModel.build(25,000): ${(System.nanoTime() - t0) / 10 / 1_000} us each")
+    }
 }

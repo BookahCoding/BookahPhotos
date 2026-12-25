@@ -49,4 +49,24 @@ class PerformanceTest {
         println("bySource(Nextcloud) of 50,000: $ms ms")
         assertTrue(nc.size == 50_000 && ms < 3_000)
     }
+
+    /** The placeholder of every tile is decoded while scrolling. The hash of the pixels is from the first, slower decoder: the pictures must stay the same. */
+    @Test fun `decoding placeholders`() {
+        val hash = "61f7093d9a8087877078788888788888707007f878".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        repeat(2_000) { ThumbHash.decode(hash) }
+        val t0 = System.nanoTime()
+        repeat(5_000) { ThumbHash.decode(hash) }
+        val us = (System.nanoTime() - t0) / 5_000 / 1_000
+        println("ThumbHash.decode: $us us each; pixels=${ThumbHash.decode(hash)!!.argb.contentHashCode()}")
+        org.junit.Assert.assertEquals(-1840996584, ThumbHash.decode(hash)!!.argb.contentHashCode())
+        assertTrue(us < 5_000)
+    }
+
+    @Test fun `header labels while scrolling`() {
+        val lib = LibraryIndex.build((0 until 50_000).map { AssetRow(1_000L + it, (2010 + it / 4_000) * 10_000 + (it / 340 % 12 + 1) * 100 + it / 12 % 28 + 1, it.toLong(), 0, null, it, false) })
+        repeat(20_000) { lib.rangeLabel(it, it + 60, java.util.Locale.ENGLISH, "?") }
+        val t0 = System.nanoTime()
+        repeat(50_000) { lib.rangeLabel(it % 49_000, it % 49_000 + 60, java.util.Locale.ENGLISH, "?") }
+        println("rangeLabel: ${(System.nanoTime() - t0) / 50_000} ns each")
+    }
 }

@@ -18,8 +18,11 @@ class CollectionLabels(
     val notBackedUp: String = "Not backed up", val selfies: String = "Selfies", val motionPhotos: String = "Motion photos",
 )
 
-/** Everything the Collections page shows, worked out from the library and the cached Nextcloud lists. */
-class CollectionsModel(val cards: Map<SectionId, List<CollectionCard>>) {
+/**
+ * Everything the Collections page shows, worked out from the library and the cached Nextcloud lists. The cards hold positions in [lib], the library they were
+ * worked out from: always read them with this one. The model is built in the background, so the newest library can be ahead of it for a moment.
+ */
+class CollectionsModel(val cards: Map<SectionId, List<CollectionCard>>, val lib: LibraryIndex) {
     fun of(section: SectionId): List<CollectionCard> = cards[section].orEmpty()
 
     companion object {
@@ -72,6 +75,7 @@ class CollectionsModel(val cards: Map<SectionId, List<CollectionCard>>) {
             }
             return CollectionsModel(
                 mapOf(SectionId.Places to placeCards, SectionId.Pinned to pinned, SectionId.Albums to albums, SectionId.RecentDays to recentDays, SectionId.MediaTypes to media, SectionId.OnThisPhone to phoneFolders),
+                lib,
             )
         }
 

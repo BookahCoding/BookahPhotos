@@ -140,9 +140,13 @@ fun SignedInHome(
     )
     val pendingFavs by vm.favourites.pending.collectAsStateWithLifecycle()
     val listsNow = remember(state.lists, pendingFavs) { state.lists?.copy(favouriteIds = dev.bookah.photos.data.FavouritesOverlay.effective(state.lists.favouriteIds, pendingFavs).toList()) }
-    val model = remember(shown, listsNow, locale, labels.videos, state.places) { CollectionsModel.build(shown, listsNow, labels, locale, state.places) }
-    val pendingFavourites by vm.favourites.pending.collectAsStateWithLifecycle()
-    val favourites = remember(state.lists, pendingFavourites) { dev.bookah.photos.data.FavouritesOverlay.effective(state.lists?.favouriteIds.orEmpty(), pendingFavourites) }
+    // Collections is worked out in the background and shown when it is ready (with the library it belongs to); it goes through the whole library several times,
+    // which used to stop the screen for a moment at every start, new photo and tap on a heart
+    var model by remember { mutableStateOf(CollectionsModel(emptyMap(), LibraryIndex.build(emptyList()))) }
+    LaunchedEffect(shown, listsNow, locale, labels.videos, state.places) {
+        model = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CollectionsModel.build(shown, listsNow, labels, locale, state.places) }
+    }
+    val favourites = remember(state.lists, pendingFavs) { dev.bookah.photos.data.FavouritesOverlay.effective(state.lists?.favouriteIds.orEmpty(), pendingFavs) }
 
     LaunchedEffect(tab) { if (tab == Tab.Collections) vm.refreshLists() }
     // the scrolling test: from the newest photo, scroll towards the oldest for six seconds and time every frame
@@ -230,8 +234,8 @@ fun SignedInHome(
     val whoActions = remember(vm) { dev.bookah.photos.collections.WhoIsActions(onAssign = vm.people::assignFaces, onNewPerson = vm.people::newPerson, onNotAPerson = vm.people::notAPerson) }
     val faceActions = remember(vm) { dev.bookah.photos.collections.FaceActions(onCover = vm.people::setCover, onMove = vm.people::moveFace, onNotAPerson = vm.people::notAPerson) }
     val greekOrEnglishMap = stringResource(dev.bookah.photos.map.R.string.map)
-    val memoryRow = remember(state.memories, people, peopleState.unwantedMemories, shown) { state.memories.forRow(today, peopleState.unwantedMemories, people, { shown.indexOfId(it) != null }) }
-    val memoryAll = remember(state.memories, people, peopleState.unwantedMemories, shown) { state.memories.forAll(today, peopleState.unwantedMemories, people, { shown.indexOfId(it) != null }) }
+    val memoryRow = remember(state.memories, people, peopleState.unwantedMemories, shown, today) { state.memories.forRow(today, peopleState.unwantedMemories, people, { shown.indexOfId(it) != null }) }
+    val memoryAll = remember(state.memories, people, peopleState.unwantedMemories, shown, today) { state.memories.forAll(today, peopleState.unwantedMemories, people, { shown.indexOfId(it) != null }) }
     val tripList = remember(memoryAll) { memoryAll.filter { it.type == dev.bookah.photos.data.Memory.TYPE_TRIP } }
     val setSelection = remember(vm) {
         SelectionActions(
@@ -245,7 +249,7 @@ fun SignedInHome(
     }
     val dupCount = dupIndices.size
     val openCard: (CollectionCard) -> Unit = { card ->
-        stack = stack + if (card.key.startsWith("album:")) Page.Album(card.title) else Page.Photos(card.title, LongArray(card.indices.size) { shown.ids[card.indices[it]] })
+        stack = stack + if (card.key.startsWith("album:")) Page.Album(card.title) else Page.Photos(card.title, LongArray(card.indices.size) { model.lib.ids[card.indices[it]] })
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -260,7 +264,7 @@ fun SignedInHome(
                 onSearch = { stack = stack + Page.Search },
             )
             Tab.Collections -> CollectionsScreen(
-                shown, model, state.prefs, vm::updatePrefs, previews, loader, onCard = openCard,
+                model.lib, model, state.prefs, vm::updatePrefs, previews, loader, onCard = openCard,
                 onSeeAll = { stack = stack + when (it) { SectionId.People -> Page.People; SectionId.Memories -> Page.Memories; SectionId.Trips -> Page.Trips; else -> Page.SeeAll(it) } }, onSettings = { stack = stack + Page.Settings },
                 onReorder = { stack = stack + Page.Reorder }, bottomPadding = barClearance, banner = banner,
                 people = people, onPerson = openPerson,
@@ -277,6 +281,7 @@ fun SignedInHome(
             )
         }
 
+        LaunchedEffect(stack.lastOrNull() == Page.Search) { if (stack.lastOrNull() == Page.Search) vm.search.warmUp() }
         // a pushed page on top
         when (val page = stack.lastOrNull()) {
             Page.Settings -> SettingsScreen(
@@ -292,7 +297,7 @@ fun SignedInHome(
             )
             Page.Reorder -> ReorderScreen(state.prefs, vm::updatePrefs, onDone = { stack = stack.dropLast(1) })
             is Page.SeeAll -> CardGridPage(
-                sectionTitle(page.section), shown, model.of(page.section), previews, loader, onCard = openCard, onBack = { stack = stack.dropLast(1) }, bottomPadding = barClearance,
+                sectionTitle(page.section), model.lib, model.of(page.section), previews, loader, onCard = openCard, onBack = { stack = stack.dropLast(1) }, bottomPadding = barClearance,
             )
             Page.People -> dev.bookah.photos.collections.PeoplePage(
                 people, previews, loader, onPerson = openPerson, onBack = { stack = stack.dropLast(1) }, bottomPadding = barClearance,
@@ -470,7 +475,7 @@ fun SignedInHome(
         viewer?.let { req ->
             val vlib = if (req.hidden) state.hiddenLibrary else if (req.fromLibrary) effective else shown
             val start = vlib.indexOfId(req.startId)
-            val order = req.orderIds?.let { vlib.indicesOfIds(it.asList()) }
+            val order = remember(req, vlib) { req.orderIds?.let { vlib.indicesOfIds(it.asList()) } }
             if (start == null || (order != null && order.isEmpty())) {
                 LaunchedEffect(req) { viewer = null }
             } else {
