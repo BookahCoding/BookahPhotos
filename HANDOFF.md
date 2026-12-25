@@ -1,12 +1,19 @@
 # BookahPhotos HANDOFF
 
-## Latest: 29 November 2026 — rotation fix + Edit button (code done, NOT committed, NOT built as a release)
+## Latest: 25 December 2026: 1.0.7 smoothness work (committed on `perf/smoother-app`, NOT pushed, NOT released)
+
+- Report, numbers and what was not checked: `docs/2026-12-25-smoothness-review.md`. The latest public release is still v1.0.6 (29 November; it holds the rotation fix and the Edit button described below, whose "not committed" is out of date).
+- The app module's emulator suite does run now: build with `-PallAbis=1`, install the debug app and its test APK. `WholeAppTest` needs an app where nobody is signed in and skips itself otherwise.
+- LESSONS: `CollectionsModel` holds positions in its own `lib`, never pair it with another library. A `scrollToItem` inside a long-running collector needs its own `launch { }.join()`, or a finger on the grid ends the collector. A collector tied to `dragging` loses the last position on a quick release (a conflated channel does not).
+- Next: Chris's yes to push, merge and publish 1.0.7 as a normal release (the in-app updater only sees normal releases). `release-android.ps1 -Publish` pushes the current branch but tags `main`, so merge first.
+
+## Earlier: 29 November 2026 — rotation fix + Edit button (code done, NOT committed, NOT built as a release)
 
 - **Rotation (Chris: turning the phone closed the open photo):** cause was that `MainActivity` was recreated on rotation and the open viewer lived in `remember` state. Fix: `android:configChanges` (orientation, screen size/layout, density, uiMode, keyboardHidden) on `MainActivity` so Compose adapts in place; `Pages.kt` resets zoom when the page size changes. Verified in the built debug APK manifest (`configChanges=0x1fa0`). **Not verified:** actual rotation on a device (no phone check; the emulator cannot run the app module, which is arm64-only and crashes with SIGSEGV on x86_64, so `app/.../RotationTest.kt`, a manifest check, has never run here; run it on an arm64 device).
 - **Edit (Chris chose: open the phone's own editor):** pencil in the viewer's pill (tag `viewer-edit`) for photos only (not videos, not Hidden photos), reusing the share preparation (`AppViewModel.edit` -> `share(..., edit = true)` -> `ShareBatch`); `MainActivity.editFile` fires `ACTION_EDIT` through a chooser, toast `no_editor` if no editor exists. The editor saves its own copy on the phone; nothing is written to Nextcloud; the new photo shows up through the MediaStore observer. Strings en/el. **Verified:** emulator tests `editOpensTheCurrentPhotoInTheEditor`, `aVideoHasNoEditButton`; viewer (16 in ViewerOverlayTest, 26 total), library and collections emulator suites and JVM tests pass. **Not verified:** the chooser and Xiaomi Gallery editor on the phone, whether Xiaomi's editor accepts a write grant on a MediaStore Uri.
 - Next: Chris's yes to build and publish 1.0.5 (`tools\release-android.ps1`).
 
-## Latest: 19 November 2026 — 1.0.4: Settings gear; 1.0.3 deletion fixes; daily job every 3 hours
+## Earlier: 19 November 2026 — 1.0.4: Settings gear; 1.0.3 deletion fixes; daily job every 3 hours
 
 - **1.0.4 (Chris: Settings should be a gear icon, also on the Library home view):** gear (`Icons.Filled.Settings`, tag `settings-button`) added to the Library header after the source filter and Select, hidden in select mode; Collections' account-circle button is now the same gear; `settings` string added to feature-library (en, el). Emulator test `theGearInTheHeaderOpensSettings`; library, collections and viewer emulator suites and JVM tests pass (the app module's instrumented suite reported 0 tests, so it is not counted as checked). **Published** as normal release v1.0.4 (target 31334d2, latest, not pre-release, APK SHA-256 `136352b296bfc69adc0eb1926ad9ed1499064f05ea69debd0d869de4bbcfcbbb` matches the local build; signature checked against the release key). Pushed to `fix/delete-stale-tiles` ([PR #2](https://github.com/BookahCoding/BookahPhotos/pull/2) now includes it; nothing merged). **Not verified:** how the gear looks on the phone (no screenshot), install through Settings > Updates.
 
