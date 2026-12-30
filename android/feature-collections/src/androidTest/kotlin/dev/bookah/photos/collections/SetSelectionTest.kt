@@ -52,16 +52,16 @@ class SetSelectionTest {
         rule.onNodeWithTag("set-select").performClick()
         rule.onNodeWithText("Done").assertIsDisplayed()
         rule.onNodeWithTag("set-cell-111").performClick(); rule.onNodeWithTag("set-cell-110").performClick()
-        rule.onNodeWithText("Selected (2)").assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Selected (2)")).assertIsDisplayed()
         assertEquals(0, opened)                                                              // while selecting a tap selects, it does not open
         rule.onNodeWithTag("set-cell-110").performClick()                                    // tap again: deselect
-        rule.onNodeWithText("Selected (1)").assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Selected (1)")).assertIsDisplayed()
     }
 
     @Test fun pressAndHoldStartsSelectingWithThatPhoto() {
         show()
         rule.onNodeWithTag("set-cell-105").performTouchInput { longClick() }
-        rule.onNodeWithText("Selected (1)").assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Selected (1)")).assertIsDisplayed()
         rule.onNodeWithTag("select-add-album").assertIsDisplayed()
     }
 
@@ -89,7 +89,7 @@ class SetSelectionTest {
         show()
         rule.onNodeWithTag("set-select").performClick(); rule.onNodeWithTag("set-cell-111").performClick()
         rule.onNodeWithTag("set-select").performClick()                                      // Done
-        rule.onNodeWithText("Selected (1)").assertDoesNotExist()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Selected (1)")).assertDoesNotExist()
         rule.onNodeWithTag("set-cell-111").performClick(); assertEquals(1, opened)
     }
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,11 +42,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -73,7 +76,7 @@ fun RoundButton(icon: ImageVector?, description: String, onClick: () -> Unit, mo
     val line = if (dark) Color(0x1FFFFFFF) else c.hairline
     val iconTint = tint ?: if (dark) Color.White else c.textPrimary
     Box(
-        modifier.size(size.dp).shadow(if (dark) 0.dp else 6.dp, CircleShape).clip(CircleShape).background(fill).border(BorderStroke(1.dp, line), CircleShape)
+        modifier.size(size.dp).then(if (dark) Modifier else Modifier.floatingShadow(CircleShape)).clip(CircleShape).background(fill).border(BorderStroke(1.dp, line), CircleShape)
             .alpha(if (enabled) 1f else 0.4f)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -88,7 +91,7 @@ fun RoundButton(icon: ImageVector?, description: String, onClick: () -> Unit, mo
 fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = PhotoTheme.colors
     Box(
-        modifier.testTag("pill-button").height(44.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape)
+        modifier.testTag("pill-button").height(44.dp).floatingShadow(CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = MaterialTheme.typography.titleMedium, color = c.textPrimary) }
@@ -122,7 +125,7 @@ fun LibraryBottomBar(mode: LibraryMode, onMode: (LibraryMode) -> Unit, onLibrary
         RoundButton(null, stringResource(R.string.library), onLibraryButton, size = 48) { LibraryGlyph() }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Row(
-                Modifier.testTag("library-pill").height(48.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape).padding(4.dp),
+                Modifier.testTag("library-pill").height(48.dp).floatingShadow(CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((m, label) in listOf(LibraryMode.Years to R.string.years, LibraryMode.Months to R.string.months, LibraryMode.All to R.string.all)) {
@@ -145,11 +148,18 @@ fun SelectBottomBar(count: Int, onShare: (() -> Unit)?, onDelete: (() -> Unit)?,
     val c = PhotoTheme.colors
     Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onShare != null) RoundButton(Icons.Filled.Share, stringResource(R.string.share), onShare, size = 48, enabled = count > 0) else Spacer(Modifier.size(48.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            // between five round buttons there is no room for the words: then the number alone, still read out in full
+            val full = stringResource(R.string.selected_n, count)
+            val style = MaterialTheme.typography.titleMedium
+            val measurer = rememberTextMeasurer()
+            val room = constraints.maxWidth
+            val density = LocalDensity.current
+            val fits = remember(full, style, room, density) { measurer.measure(full, style, maxLines = 1).size.width + with(density) { 48.dp.roundToPx() } <= room }
             Box(
-                Modifier.height(48.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape).padding(horizontal = 24.dp),
+                Modifier.height(48.dp).widthIn(min = 48.dp).floatingShadow(CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape).padding(horizontal = if (fits) 24.dp else 8.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(stringResource(R.string.selected_n, count), style = MaterialTheme.typography.titleMedium, color = c.textPrimary) }
+            ) { Text(if (fits) full else "$count", Modifier.testTag("select-count").semantics { contentDescription = full }, style = style, color = c.textPrimary, maxLines = 1, softWrap = false) }
         }
         if (onAddToAlbum != null) { RoundButton(Icons.Filled.Add, stringResource(R.string.add_to_album), onAddToAlbum, size = 48, enabled = count > 0, modifier = Modifier.testTag("select-add-album")); Spacer(Modifier.width(8.dp)) }
         if (onFavourite != null) { RoundButton(if (favouriteClears) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, stringResource(if (favouriteClears) R.string.unfavourite else R.string.favourite), onFavourite, size = 48, enabled = count > 0, modifier = Modifier.testTag("select-favourite")); Spacer(Modifier.width(8.dp)) }
@@ -217,7 +227,7 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier
     val c = PhotoTheme.colors
     Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.testTag("tabbar-pill").height(60.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape).padding(5.dp),
+            Modifier.testTag("tabbar-pill").height(60.dp).floatingShadow(CircleShape).clip(CircleShape).background(c.barFill).border(BorderStroke(1.dp, c.hairline), CircleShape).padding(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for ((tab, label) in listOf(Tab.Library to libraryLabel, Tab.Collections to collectionsLabel)) {

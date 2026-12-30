@@ -105,7 +105,7 @@ class LibraryScreenTest {
         show(2_000, onShare = { shared = it })
         rule.onNodeWithText("Select").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Selected (0)").assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Selected (0)")).assertIsDisplayed()
         rule.onNodeWithContentDescription("Done").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Select").assertIsDisplayed()
@@ -136,7 +136,7 @@ class LibraryScreenTest {
     }
 
     private fun selectedCount(): Int {
-        for (n in 0..40) if (rule.onAllNodes(androidx.compose.ui.test.hasText("Selected ($n)")).fetchSemanticsNodes().isNotEmpty()) return n
+        for (n in 0..40) if (rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Selected ($n)")).fetchSemanticsNodes().isNotEmpty()) return n
         return -1
     }
 
