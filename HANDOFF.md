@@ -1,11 +1,11 @@
 # BookahPhotos HANDOFF
 
-## Latest: 30 December 2026: 1.1.1 = floating button fixes (branch `fix/floating-button-shadow`, test pre-release; NOT merged, normal release waits for Chris's yes)
+## Latest: 30 December 2026: 1.1.1 = floating button fixes (merged into main, latest normal release)
 
 - **Polygons behind the icons (Chris, screenshot from the phone):** the bars are 85% opaque and Android's elevation shadow lies under the shape with a rough polygon cut out of its middle. `floatingShadow` (feature-library) draws a blurred shadow outside the shape only. LESSON: never use `Modifier.shadow` with a see-through fill.
 - **Select bar:** with five round buttons the count pill broke its words and hid the number. It now shows the number alone when the words do not fit on one line; screen readers still get the full words.
 - **Verified:** `FloatingButtonsTest` failed on the old code (3 of 3) and passes now; unit tests; library 41, viewer 38, collections 67, search 18, app 8. **Not verified:** the Xiaomi.
-- Next: on Chris's yes, merge into main and turn the v1.1.1 pre-release into the latest normal release (the in-app updater only sees normal releases).
+- Next: Chris updates to 1.1.1 and tries it. (A pre-release tested first can become the normal one with `gh release edit vX.Y.Z --prerelease=false --latest`, after the merge.)
 
 ## Earlier: 25 December 2026: 1.1.0 = smoothness work + six improvements (Chris: "Do all you proposed then merge and publish")
 
